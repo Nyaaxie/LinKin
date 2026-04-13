@@ -1,0 +1,302 @@
+// app/customer/queue.tsx
+
+import { format } from 'date-fns';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import {
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { getOrders } from '../../db/database';
+import { Order } from '../../types';
+
+const STATUS_CONFIG = {
+    pending: {
+        label: 'Order Received',
+        desc: 'Your order is waiting to be prepared.',
+        color: '#d97706',
+        bg: '#fef3c7',
+        icon: '🕐',
+    },
+    preparing: {
+        label: 'Being Prepared',
+        desc: 'The kitchen is working on your order!',
+        color: '#1a56db',
+        bg: '#dbeafe',
+        icon: '👨‍🍳',
+    },
+    done: {
+        label: 'Ready to Serve!',
+        desc: 'Your order is ready. Please collect at the counter.',
+        color: '#057a55',
+        bg: '#d1fae5',
+        icon: '✅',
+    },
+};
+
+export default function Queue() {
+    const { queueNumber } = useLocalSearchParams<{ queueNumber?: string }>();
+    const [orders, setOrders] = useState<Order[]>([]);
+    const [trackedOrder, setTrackedOrder] = useState<Order | null>(null);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadOrders();
+            const interval = setInterval(loadOrders, 3000);
+            return () => clearInterval(interval);
+        }, [queueNumber])
+    );
+
+    const loadOrders = () => {
+        const todayOrders = getOrders();
+        setOrders(todayOrders);
+        if (queueNumber) {
+            const found = todayOrders.find(
+                (o) => o.queue_number === parseInt(queueNumber)
+            );
+            setTrackedOrder(found ?? null);
+        }
+    };
+
+    const pendingOrders = orders.filter((o) => o.status === 'pending');
+    const preparingOrders = orders.filter((o) => o.status === 'preparing');
+
+    return (
+        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+            {/* Header */}
+            <View style={styles.header}>
+                <Text style={styles.headerTitle}>Queue Status</Text>
+                <Text style={styles.headerSub}>Updates every 3 seconds</Text>
+            </View>
+
+            {/* Tracked order */}
+            {trackedOrder ? (
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Your Order</Text>
+                    <View style={[
+                        styles.trackedCard,
+                        { borderColor: STATUS_CONFIG[trackedOrder.status].color },
+                    ]}>
+                        <View style={[
+                            styles.trackedHeader,
+                            { backgroundColor: STATUS_CONFIG[trackedOrder.status].bg },
+                        ]}>
+                            <Text style={styles.trackedIcon}>
+                                {STATUS_CONFIG[trackedOrder.status].icon}
+                            </Text>
+                            <View style={styles.trackedInfo}>
+                                <Text style={[
+                                    styles.trackedStatus,
+                                    { color: STATUS_CONFIG[trackedOrder.status].color },
+                                ]}>
+                                    {STATUS_CONFIG[trackedOrder.status].label}
+                                </Text>
+                                <Text style={styles.trackedDesc}>
+                                    {STATUS_CONFIG[trackedOrder.status].desc}
+                                </Text>
+                            </View>
+                            <View style={[
+                                styles.trackedQueue,
+                                { backgroundColor: STATUS_CONFIG[trackedOrder.status].color },
+                            ]}>
+                                <Text style={styles.trackedQueueNum}>
+                                    #{trackedOrder.queue_number}
+                                </Text>
+                            </View>
+                        </View>
+
+                        {/* Order items */}
+                        <View style={styles.trackedItems}>
+                            {trackedOrder.items.map((item) => (
+                                <View key={item.id} style={styles.trackedItem}>
+                                    <Text style={styles.trackedItemQty}>x{item.quantity}</Text>
+                                    <Text style={styles.trackedItemName}>{item.name}</Text>
+                                    <Text style={styles.trackedItemPrice}>
+                                        ₱{(item.price * item.quantity).toFixed(2)}
+                                    </Text>
+                                </View>
+                            ))}
+                            <View style={styles.trackedTotal}>
+                                <Text style={styles.trackedTotalLabel}>Total</Text>
+                                <Text style={styles.trackedTotalValue}>
+                                    ₱{trackedOrder.total.toFixed(2)}
+                                </Text>
+                            </View>
+                        </View>
+                    </View>
+                </View>
+            ) : queueNumber ? (
+                <View style={styles.notFoundCard}>
+                    <Text style={styles.notFoundText}>
+                        Order #{queueNumber} not found. It may have been completed.
+                    </Text>
+                </View>
+            ) : null}
+
+            {/* Now serving */}
+            {preparingOrders.length > 0 && (
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Now Preparing</Text>
+                    <View style={styles.nowServingCard}>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                            <View style={styles.nowServingRow}>
+                                {preparingOrders.map((o) => (
+                                    <View key={o.id} style={styles.nowServingBadge}>
+                                        <Text style={styles.nowServingNum}>#{o.queue_number}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        </ScrollView>
+                    </View>
+                </View>
+            )}
+
+            {/* Waiting */}
+            {pendingOrders.length > 0 && (
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Waiting</Text>
+                    <View style={styles.waitingCard}>
+                        {pendingOrders.map((o, index) => (
+                            <View
+                                key={o.id}
+                                style={[
+                                    styles.waitingRow,
+                                    index < pendingOrders.length - 1 && styles.waitingRowBorder,
+                                ]}
+                            >
+                                <View style={styles.waitingLeft}>
+                                    <Text style={styles.waitingNum}>#{o.queue_number}</Text>
+                                    <Text style={styles.waitingTime}>
+                                        {format(new Date(o.created_at), 'h:mm a')}
+                                    </Text>
+                                </View>
+                                <View style={styles.waitingRight}>
+                                    <Text style={styles.waitingItems}>
+                                        {o.items.length} item{o.items.length !== 1 ? 's' : ''}
+                                    </Text>
+                                    <View style={styles.waitingPayment}>
+                                        <Text style={styles.waitingPaymentText}>
+                                            {o.payment_method === 'gcash' ? '💚 GCash' : '💵 Counter'}
+                                        </Text>
+                                    </View>
+                                </View>
+                            </View>
+                        ))}
+                    </View>
+                </View>
+            )}
+
+            {/* Empty state */}
+            {orders.length === 0 && (
+                <View style={styles.emptyCard}>
+                    <Text style={styles.emptyIcon}>🎉</Text>
+                    <Text style={styles.emptyTitle}>No active orders</Text>
+                    <Text style={styles.emptySubtitle}>Queue is clear right now.</Text>
+                </View>
+            )}
+
+            {/* New order button */}
+            <TouchableOpacity
+                style={styles.newOrderBtn}
+                onPress={() => router.replace('/customer/menu')}
+            >
+                <Text style={styles.newOrderBtnText}>+ New Order</Text>
+            </TouchableOpacity>
+        </ScrollView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: { flex: 1, backgroundColor: '#f5f5f5' },
+    content: { paddingBottom: 48 },
+    header: {
+        paddingHorizontal: 16, paddingTop: 56, paddingBottom: 12,
+        backgroundColor: '#fff',
+        borderBottomWidth: 1, borderBottomColor: '#eee',
+    },
+    headerTitle: { fontSize: 22, fontWeight: '700', color: '#1a1a1a' },
+    headerSub: { fontSize: 12, color: '#aaa', marginTop: 2 },
+    section: { padding: 16, gap: 8 },
+    sectionTitle: { fontSize: 14, fontWeight: '600', color: '#555' },
+    trackedCard: {
+        backgroundColor: '#fff', borderRadius: 14,
+        borderWidth: 2, overflow: 'hidden',
+    },
+    trackedHeader: {
+        flexDirection: 'row', alignItems: 'center',
+        padding: 14, gap: 12,
+    },
+    trackedIcon: { fontSize: 32 },
+    trackedInfo: { flex: 1 },
+    trackedStatus: { fontSize: 16, fontWeight: '700' },
+    trackedDesc: { fontSize: 12, color: '#666', marginTop: 2 },
+    trackedQueue: {
+        borderRadius: 10, padding: 10,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    trackedQueueNum: { fontSize: 20, fontWeight: '800', color: '#fff' },
+    trackedItems: { padding: 14, gap: 8 },
+    trackedItem: {
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+    },
+    trackedItemQty: { fontSize: 13, fontWeight: '700', color: '#888', minWidth: 28 },
+    trackedItemName: { flex: 1, fontSize: 14, color: '#1a1a1a' },
+    trackedItemPrice: { fontSize: 13, color: '#555', fontWeight: '500' },
+    trackedTotal: {
+        flexDirection: 'row', justifyContent: 'space-between',
+        paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f0f0f0',
+    },
+    trackedTotalLabel: { fontSize: 14, fontWeight: '600', color: '#555' },
+    trackedTotalValue: { fontSize: 15, fontWeight: '700', color: '#1a1a1a' },
+    notFoundCard: {
+        margin: 16, backgroundColor: '#fff', borderRadius: 12,
+        padding: 16, borderWidth: 1, borderColor: '#eee',
+    },
+    notFoundText: { fontSize: 14, color: '#888', textAlign: 'center' },
+    nowServingCard: {
+        backgroundColor: '#fff', borderRadius: 12,
+        padding: 14, borderWidth: 1, borderColor: '#eee',
+    },
+    nowServingRow: { flexDirection: 'row', gap: 10 },
+    nowServingBadge: {
+        backgroundColor: '#1a56db', borderRadius: 10,
+        paddingHorizontal: 18, paddingVertical: 12,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    nowServingNum: { fontSize: 22, fontWeight: '800', color: '#fff' },
+    waitingCard: {
+        backgroundColor: '#fff', borderRadius: 12,
+        borderWidth: 1, borderColor: '#eee', overflow: 'hidden',
+    },
+    waitingRow: {
+        flexDirection: 'row', justifyContent: 'space-between',
+        alignItems: 'center', padding: 14,
+    },
+    waitingRowBorder: { borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
+    waitingLeft: { gap: 4 },
+    waitingNum: { fontSize: 16, fontWeight: '700', color: '#1a1a1a' },
+    waitingTime: { fontSize: 12, color: '#aaa' },
+    waitingRight: { alignItems: 'flex-end', gap: 4 },
+    waitingItems: { fontSize: 13, color: '#555' },
+    waitingPayment: {
+        backgroundColor: '#f5f5f5', borderRadius: 6,
+        paddingHorizontal: 8, paddingVertical: 3,
+    },
+    waitingPaymentText: { fontSize: 11, color: '#555' },
+    emptyCard: {
+        margin: 16, backgroundColor: '#fff', borderRadius: 12,
+        padding: 32, alignItems: 'center', gap: 8,
+        borderWidth: 1, borderColor: '#eee',
+    },
+    emptyIcon: { fontSize: 40 },
+    emptyTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
+    emptySubtitle: { fontSize: 14, color: '#aaa' },
+    newOrderBtn: {
+        margin: 16, backgroundColor: '#057a55',
+        borderRadius: 14, padding: 16, alignItems: 'center',
+    },
+    newOrderBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+});
