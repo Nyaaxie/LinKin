@@ -2,7 +2,7 @@
 
 import { format } from 'date-fns';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ScrollView,
     StyleSheet,
@@ -37,18 +37,54 @@ const STATUS_CONFIG = {
     },
 };
 
+const AUTO_REDIRECT_SECONDS = 10;
+
 export default function Queue() {
     const { queueNumber } = useLocalSearchParams<{ queueNumber?: string }>();
     const [orders, setOrders] = useState<Order[]>([]);
     const [trackedOrder, setTrackedOrder] = useState<Order | null>(null);
+    const [countdown, setCountdown] = useState<number | null>(null);
+    const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
     useFocusEffect(
         useCallback(() => {
             loadOrders();
-            const interval = setInterval(loadOrders, 3000);
-            return () => clearInterval(interval);
+            pollRef.current = setInterval(loadOrders, 3000);
+            return () => {
+                if (pollRef.current) clearInterval(pollRef.current);
+                if (countdownRef.current) clearInterval(countdownRef.current);
+            };
         }, [queueNumber])
     );
+
+    // Start countdown when order is done
+    useEffect(() => {
+        if (trackedOrder?.status === 'done' && countdown === null) {
+            setCountdown(AUTO_REDIRECT_SECONDS);
+        }
+    }, [trackedOrder?.status]);
+
+    // Tick countdown
+    useEffect(() => {
+        if (countdown === null) return;
+        if (countdown <= 0) {
+            goHome();
+            return;
+        }
+        countdownRef.current = setInterval(() => {
+            setCountdown((c) => (c !== null ? c - 1 : null));
+        }, 1000);
+        return () => {
+            if (countdownRef.current) clearInterval(countdownRef.current);
+        };
+    }, [countdown]);
+
+    const goHome = () => {
+        if (pollRef.current) clearInterval(pollRef.current);
+        if (countdownRef.current) clearInterval(countdownRef.current);
+        router.replace('/');
+    };
 
     const loadOrders = () => {
         const todayOrders = getOrders();
@@ -97,6 +133,12 @@ export default function Queue() {
                                 <Text style={styles.trackedDesc}>
                                     {STATUS_CONFIG[trackedOrder.status].desc}
                                 </Text>
+                                {/* Countdown when done */}
+                                {trackedOrder.status === 'done' && countdown !== null && (
+                                    <Text style={styles.countdownText}>
+                                        Returning to home in {countdown}s...
+                                    </Text>
+                                )}
                             </View>
                             <View style={[
                                 styles.trackedQueue,
@@ -126,6 +168,17 @@ export default function Queue() {
                                 </Text>
                             </View>
                         </View>
+
+                        {/* Done actions */}
+                        {trackedOrder.status === 'done' && (
+                            <View style={styles.doneActions}>
+                                <TouchableOpacity style={styles.newOrderBtn} onPress={goHome}>
+                                    <Text style={styles.newOrderBtnText}>
+                                        New Order ({countdown}s)
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                        )}
                     </View>
                 </View>
             ) : queueNumber ? (
@@ -136,7 +189,7 @@ export default function Queue() {
                 </View>
             ) : null}
 
-            {/* Now serving */}
+            {/* Now preparing */}
             {preparingOrders.length > 0 && (
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Now Preparing</Text>
@@ -198,13 +251,12 @@ export default function Queue() {
                 </View>
             )}
 
-            {/* New order button */}
-            <TouchableOpacity
-                style={styles.newOrderBtn}
-                onPress={() => router.replace('/customer/menu')}
-            >
-                <Text style={styles.newOrderBtnText}>+ New Order</Text>
-            </TouchableOpacity>
+            {/* New order button - only show if not tracking a done order */}
+            {trackedOrder?.status !== 'done' && (
+                <TouchableOpacity style={styles.homeBtn} onPress={goHome}>
+                    <Text style={styles.homeBtnText}>← Back to Home</Text>
+                </TouchableOpacity>
+            )}
         </ScrollView>
     );
 }
@@ -233,15 +285,17 @@ const styles = StyleSheet.create({
     trackedInfo: { flex: 1 },
     trackedStatus: { fontSize: 16, fontWeight: '700' },
     trackedDesc: { fontSize: 12, color: '#666', marginTop: 2 },
+    countdownText: {
+        fontSize: 12, color: '#057a55',
+        fontWeight: '600', marginTop: 4,
+    },
     trackedQueue: {
         borderRadius: 10, padding: 10,
         alignItems: 'center', justifyContent: 'center',
     },
     trackedQueueNum: { fontSize: 20, fontWeight: '800', color: '#fff' },
     trackedItems: { padding: 14, gap: 8 },
-    trackedItem: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-    },
+    trackedItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     trackedItemQty: { fontSize: 13, fontWeight: '700', color: '#888', minWidth: 28 },
     trackedItemName: { flex: 1, fontSize: 14, color: '#1a1a1a' },
     trackedItemPrice: { fontSize: 13, color: '#555', fontWeight: '500' },
@@ -251,6 +305,15 @@ const styles = StyleSheet.create({
     },
     trackedTotalLabel: { fontSize: 14, fontWeight: '600', color: '#555' },
     trackedTotalValue: { fontSize: 15, fontWeight: '700', color: '#1a1a1a' },
+    doneActions: {
+        padding: 14,
+        borderTopWidth: 1, borderTopColor: '#f0f0f0',
+    },
+    newOrderBtn: {
+        backgroundColor: '#057a55', borderRadius: 12,
+        padding: 14, alignItems: 'center',
+    },
+    newOrderBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
     notFoundCard: {
         margin: 16, backgroundColor: '#fff', borderRadius: 12,
         padding: 16, borderWidth: 1, borderColor: '#eee',
@@ -294,9 +357,10 @@ const styles = StyleSheet.create({
     emptyIcon: { fontSize: 40 },
     emptyTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
     emptySubtitle: { fontSize: 14, color: '#aaa' },
-    newOrderBtn: {
-        margin: 16, backgroundColor: '#057a55',
+    homeBtn: {
+        margin: 16, backgroundColor: '#fff',
         borderRadius: 14, padding: 16, alignItems: 'center',
+        borderWidth: 1, borderColor: '#ddd',
     },
-    newOrderBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+    homeBtnText: { color: '#555', fontWeight: '600', fontSize: 15 },
 });

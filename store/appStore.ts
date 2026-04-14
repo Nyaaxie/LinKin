@@ -1,13 +1,14 @@
-// store/appStore.ts
-
 import { create } from 'zustand';
-import { AppMode, MenuItem } from '../types';
+import { AppMode, MenuItem, OrderType } from '../types';
 
 export type CartItem = MenuItem & { quantity: number };
 
 type AppStore = {
     mode: AppMode;
     setMode: (mode: AppMode) => void;
+
+    orderType: OrderType;
+    setOrderType: (type: OrderType) => void;
 
     cart: CartItem[];
     addToCart: (item: MenuItem) => void;
@@ -20,6 +21,9 @@ type AppStore = {
 export const useAppStore = create<AppStore>((set, get) => ({
     mode: null,
     setMode: (mode) => set({ mode }),
+
+    orderType: 'dine_in',
+    setOrderType: (type) => set({ orderType: type }),
 
     cart: [],
     addToCart: (item) =>

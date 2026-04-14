@@ -1,6 +1,5 @@
-// types/index.ts
-
 export type AppMode = 'cashier' | 'customer' | null;
+export type OrderType = 'dine_in' | 'takeout';
 
 export type Category = {
     id: string;
@@ -18,7 +17,6 @@ export type MenuItem = {
 };
 
 export type OrderStatus = 'pending' | 'preparing' | 'done';
-
 export type PaymentMethod = 'gcash' | 'counter';
 
 export type OrderItem = {
@@ -35,6 +33,7 @@ export type Order = {
     queue_number: number;
     status: OrderStatus;
     payment_method: PaymentMethod;
+    order_type: OrderType;
     total: number;
     created_at: string;
     items: OrderItem[];

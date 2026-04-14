@@ -1,90 +1,224 @@
-// app/index.tsx
-
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+    Modal, Pressable,
+    StyleSheet,
+    Text, TouchableOpacity,
+    View,
+} from 'react-native';
+import { getSetting, initDatabase } from '../db/database';
+import { useAppStore } from '../store/appStore';
 
-export default function ModeSelect() {
-    const selectMode = async (mode: 'cashier' | 'customer') => {
-        await AsyncStorage.setItem('app_mode', mode);
-        router.replace(`/${mode}`);
+export default function Home() {
+    const [restaurantName, setRestaurantName] = useState('My Restaurant');
+    const [pinModalVisible, setPinModalVisible] = useState(false);
+    const [pin, setPin] = useState('');
+    const [pinError, setPinError] = useState(false);
+    const { setOrderType } = useAppStore();
+
+    useEffect(() => {
+        initDatabase();
+        setRestaurantName(getSetting('restaurant_name') ?? 'My Restaurant');
+    }, []);
+
+    const handleOrderType = (type: 'dine_in' | 'takeout') => {
+        setOrderType(type);
+        router.push({
+            pathname: '/customer/menu',
+            params: { orderType: type },
+        });
+    };
+
+    const handlePinInput = (digit: string) => {
+        const newPin = pin + digit;
+        setPin(newPin);
+        setPinError(false);
+
+        if (newPin.length === 4) {
+            const savedPin = getSetting('cashier_pin') ?? '1234';
+            if (newPin === savedPin) {
+                setPinModalVisible(false);
+                setPin('');
+                AsyncStorage.setItem('app_mode', 'cashier');
+                router.replace('/cashier/orders');
+            } else {
+                setPinError(true);
+                setTimeout(() => setPin(''), 600);
+            }
+        }
+    };
+
+    const handlePinDelete = () => {
+        setPin((p) => p.slice(0, -1));
+        setPinError(false);
     };
 
     return (
         <View style={styles.container}>
-            <Text style={styles.title}>Restaurant POS</Text>
-            <Text style={styles.subtitle}>Select device mode to continue</Text>
+            {/* Hidden cashier tap zone - top right corner */}
+            <TouchableOpacity
+                style={styles.secretBtn}
+                onPress={() => {
+                    setPinModalVisible(true);
+                    setPin('');
+                    setPinError(false);
+                }}
+            />
 
-            <View style={styles.buttonRow}>
+            {/* Branding */}
+            <View style={styles.branding}>
+                <Text style={styles.restaurantName}>{restaurantName}</Text>
+                <Text style={styles.welcome}>Welcome! How will you be dining today?</Text>
+            </View>
+
+            {/* Order type cards */}
+            <View style={styles.cardRow}>
                 <TouchableOpacity
-                    style={[styles.card, styles.cashierCard]}
-                    onPress={() => selectMode('cashier')}
+                    style={[styles.card, styles.dineInCard]}
+                    onPress={() => handleOrderType('dine_in')}
                 >
-                    <Text style={styles.cardIcon}>🧾</Text>
-                    <Text style={styles.cardTitle}>Cashier</Text>
-                    <Text style={styles.cardDesc}>Admin & order management</Text>
+                    <Text style={styles.cardEmoji}>🍽️</Text>
+                    <Text style={styles.cardTitle}>Dine In</Text>
+                    <Text style={styles.cardDesc}>Eat here at the restaurant</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                    style={[styles.card, styles.customerCard]}
-                    onPress={() => selectMode('customer')}
+                    style={[styles.card, styles.takeoutCard]}
+                    onPress={() => handleOrderType('takeout')}
                 >
-                    <Text style={styles.cardIcon}>🛒</Text>
-                    <Text style={styles.cardTitle}>Customer</Text>
-                    <Text style={styles.cardDesc}>Self-service ordering</Text>
+                    <Text style={styles.cardEmoji}>🥡</Text>
+                    <Text style={styles.cardTitle}>Take Out</Text>
+                    <Text style={styles.cardDesc}>Pack and bring home</Text>
                 </TouchableOpacity>
             </View>
+
+            <Text style={styles.tapHint}>Tap a card to start ordering</Text>
+
+            {/* Cashier PIN Modal */}
+            <Modal visible={pinModalVisible} transparent animationType="fade">
+                <Pressable
+                    style={styles.modalOverlay}
+                    onPress={() => setPinModalVisible(false)}
+                >
+                    <Pressable style={styles.pinCard} onPress={(e) => e.stopPropagation()}>
+                        <Text style={styles.pinTitle}>Cashier Login</Text>
+                        <Text style={styles.pinSubtitle}>Enter your 4-digit PIN</Text>
+
+                        {/* PIN dots */}
+                        <View style={styles.pinDots}>
+                            {[0, 1, 2, 3].map((i) => (
+                                <View
+                                    key={i}
+                                    style={[
+                                        styles.pinDot,
+                                        i < pin.length && styles.pinDotFilled,
+                                        pinError && styles.pinDotError,
+                                    ]}
+                                />
+                            ))}
+                        </View>
+
+                        {pinError && (
+                            <Text style={styles.pinErrorText}>Incorrect PIN. Try again.</Text>
+                        )}
+
+                        {/* Number pad */}
+                        <View style={styles.numPad}>
+                            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((key, index) => (
+                                <TouchableOpacity
+                                    key={index}
+                                    style={[styles.numKey, key === '' && styles.numKeyEmpty]}
+                                    onPress={() => {
+                                        if (key === '⌫') handlePinDelete();
+                                        else if (key !== '') handlePinInput(key);
+                                    }}
+                                    disabled={key === ''}
+                                >
+                                    <Text style={[
+                                        styles.numKeyText,
+                                        key === '⌫' && styles.numKeyDelete,
+                                    ]}>
+                                        {key}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        <TouchableOpacity
+                            style={styles.cancelBtn}
+                            onPress={() => { setPinModalVisible(false); setPin(''); }}
+                        >
+                            <Text style={styles.cancelBtnText}>Cancel</Text>
+                        </TouchableOpacity>
+                    </Pressable>
+                </Pressable>
+            </Modal>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
     container: {
-        flex: 1,
-        backgroundColor: '#f5f5f5',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
+        flex: 1, backgroundColor: '#f5f5f5',
+        alignItems: 'center', justifyContent: 'center', padding: 24,
     },
-    title: {
-        fontSize: 32,
-        fontWeight: '700',
-        color: '#1a1a1a',
-        marginBottom: 8,
+    secretBtn: {
+        position: 'absolute', top: 40, right: 0,
+        width: 70, height: 70,
     },
-    subtitle: {
-        fontSize: 16,
-        color: '#666',
-        marginBottom: 48,
+    branding: { alignItems: 'center', marginBottom: 48, gap: 10 },
+    restaurantName: {
+        fontSize: 36, fontWeight: '800',
+        color: '#1a1a1a', textAlign: 'center',
     },
-    buttonRow: {
-        flexDirection: 'row',
-        gap: 16,
-    },
+    welcome: { fontSize: 16, color: '#666', textAlign: 'center' },
+    cardRow: { flexDirection: 'row', gap: 16, width: '100%' },
     card: {
-        flex: 1,
-        borderRadius: 16,
-        padding: 24,
-        alignItems: 'center',
-        gap: 8,
+        flex: 1, borderRadius: 20, padding: 28,
+        alignItems: 'center', gap: 10,
     },
-    cashierCard: {
-        backgroundColor: '#1a56db',
-    },
-    customerCard: {
-        backgroundColor: '#057a55',
-    },
-    cardIcon: {
-        fontSize: 40,
-    },
-    cardTitle: {
-        fontSize: 20,
-        fontWeight: '700',
-        color: '#fff',
-    },
+    dineInCard: { backgroundColor: '#1a56db' },
+    takeoutCard: { backgroundColor: '#057a55' },
+    cardEmoji: { fontSize: 52 },
+    cardTitle: { fontSize: 22, fontWeight: '800', color: '#fff' },
     cardDesc: {
-        fontSize: 13,
-        color: 'rgba(255,255,255,0.8)',
+        fontSize: 13, color: 'rgba(255,255,255,0.8)',
         textAlign: 'center',
     },
+    tapHint: { fontSize: 13, color: '#bbb', marginTop: 24 },
+    modalOverlay: {
+        flex: 1, backgroundColor: 'rgba(0,0,0,0.5)',
+        alignItems: 'center', justifyContent: 'center',
+    },
+    pinCard: {
+        backgroundColor: '#fff', borderRadius: 20,
+        padding: 28, width: 320, alignItems: 'center', gap: 12,
+    },
+    pinTitle: { fontSize: 20, fontWeight: '700', color: '#1a1a1a' },
+    pinSubtitle: { fontSize: 14, color: '#888' },
+    pinDots: { flexDirection: 'row', gap: 16, marginVertical: 8 },
+    pinDot: {
+        width: 16, height: 16, borderRadius: 8,
+        borderWidth: 2, borderColor: '#ddd',
+        backgroundColor: 'transparent',
+    },
+    pinDotFilled: { backgroundColor: '#1a56db', borderColor: '#1a56db' },
+    pinDotError: { backgroundColor: '#e02424', borderColor: '#e02424' },
+    pinErrorText: { fontSize: 13, color: '#e02424' },
+    numPad: {
+        flexDirection: 'row', flexWrap: 'wrap',
+        width: 240, gap: 12,
+        justifyContent: 'center', marginTop: 8,
+    },
+    numKey: {
+        width: 64, height: 64, borderRadius: 32,
+        backgroundColor: '#f0f0f0',
+        alignItems: 'center', justifyContent: 'center',
+    },
+    numKeyEmpty: { backgroundColor: 'transparent' },
+    numKeyText: { fontSize: 22, fontWeight: '600', color: '#1a1a1a' },
+    numKeyDelete: { fontSize: 18, color: '#888' },
+    cancelBtn: { marginTop: 4 },
+    cancelBtnText: { fontSize: 14, color: '#888' },
 });

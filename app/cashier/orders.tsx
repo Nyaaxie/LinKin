@@ -1,5 +1,3 @@
-// app/cashier/orders.tsx
-
 import { useFocusEffect } from '@react-navigation/native';
 import { format } from 'date-fns';
 import { useCallback, useState } from 'react';
@@ -11,7 +9,7 @@ import {
     Text, TouchableOpacity,
     View,
 } from 'react-native';
-import { getOrders, updateOrderStatus } from '../../db/database';
+import { deleteOrder, getOrders, updateOrderStatus } from '../../db/database';
 import { Order } from '../../types';
 
 type FilterStatus = 'all' | 'pending' | 'preparing' | 'done';
@@ -48,10 +46,22 @@ export default function Orders() {
                 { text: 'Cancel', style: 'cancel' },
                 {
                     text: 'Confirm',
-                    onPress: () => {
-                        updateOrderStatus(order.id, newStatus);
-                        loadOrders();
-                    },
+                    onPress: () => { updateOrderStatus(order.id, newStatus); loadOrders(); },
+                },
+            ]
+        );
+    };
+
+    const handleDecline = (order: Order) => {
+        Alert.alert(
+            'Decline Order',
+            `Cancel and delete order #${order.queue_number}?`,
+            [
+                { text: 'No', style: 'cancel' },
+                {
+                    text: 'Decline',
+                    style: 'destructive',
+                    onPress: () => { deleteOrder(order.id); loadOrders(); },
                 },
             ]
         );
@@ -81,38 +91,27 @@ export default function Orders() {
             {/* Header */}
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Orders</Text>
-                <Text style={styles.headerDate}>
-                    {format(new Date(), 'MMM d, yyyy')}
-                </Text>
+                <Text style={styles.headerDate}>{format(new Date(), 'MMM d, yyyy')}</Text>
             </View>
 
             {/* Summary bar */}
             <View style={styles.summaryBar}>
-                <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>{counts.pending}</Text>
-                    <Text style={styles.summaryLabel}>Pending</Text>
-                </View>
-                <View style={styles.summaryDivider} />
-                <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>{counts.preparing}</Text>
-                    <Text style={styles.summaryLabel}>Preparing</Text>
-                </View>
-                <View style={styles.summaryDivider} />
-                <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>{counts.done}</Text>
-                    <Text style={styles.summaryLabel}>Done</Text>
-                </View>
-                <View style={styles.summaryDivider} />
-                <View style={styles.summaryItem}>
-                    <Text style={styles.summaryNum}>{counts.all}</Text>
-                    <Text style={styles.summaryLabel}>Total</Text>
-                </View>
+                {(['pending', 'preparing', 'done', 'all'] as FilterStatus[]).map((key, i) => (
+                    <View key={key} style={{ flex: 1, flexDirection: 'row' }}>
+                        {i > 0 && <View style={styles.summaryDivider} />}
+                        <View style={styles.summaryItem}>
+                            <Text style={styles.summaryNum}>{counts[key]}</Text>
+                            <Text style={styles.summaryLabel}>
+                                {key.charAt(0).toUpperCase() + key.slice(1)}
+                            </Text>
+                        </View>
+                    </View>
+                ))}
             </View>
 
             {/* Filter tabs */}
             <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
+                horizontal showsHorizontalScrollIndicator={false}
                 style={styles.filterScroll}
                 contentContainerStyle={styles.filterContent}
             >
@@ -152,9 +151,16 @@ export default function Orders() {
                                     <Text style={styles.queueNum}>#{order.queue_number}</Text>
                                 </View>
                                 <View style={styles.orderMeta}>
-                                    <Text style={styles.orderTime}>
-                                        {format(new Date(order.created_at), 'h:mm a')}
-                                    </Text>
+                                    <View style={styles.orderMetaRow}>
+                                        <Text style={styles.orderTime}>
+                                            {format(new Date(order.created_at), 'h:mm a')}
+                                        </Text>
+                                        <View style={styles.orderTypeBadge}>
+                                            <Text style={styles.orderTypeText}>
+                                                {order.order_type === 'dine_in' ? '🍽️ Dine In' : '🥡 Take Out'}
+                                            </Text>
+                                        </View>
+                                    </View>
                                     <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg }]}>
                                         <Text style={[styles.statusText, { color: statusStyle.text }]}>
                                             {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
@@ -181,22 +187,30 @@ export default function Orders() {
                                 ))}
                             </View>
 
-                            {/* Total + action */}
+                            {/* Footer */}
                             <View style={styles.orderFooter}>
-                                <Text style={styles.orderTotal}>
-                                    Total: ₱{order.total.toFixed(2)}
-                                </Text>
-                                {nextStatus && nextLabel && (
-                                    <TouchableOpacity
-                                        style={[
-                                            styles.actionBtn,
-                                            nextStatus === 'done' && styles.actionBtnDone,
-                                        ]}
-                                        onPress={() => handleUpdateStatus(order, nextStatus)}
-                                    >
-                                        <Text style={styles.actionBtnText}>{nextLabel}</Text>
-                                    </TouchableOpacity>
-                                )}
+                                <Text style={styles.orderTotal}>Total: ₱{order.total.toFixed(2)}</Text>
+                                <View style={styles.footerActions}>
+                                    {order.status !== 'done' && (
+                                        <TouchableOpacity
+                                            style={styles.declineBtn}
+                                            onPress={() => handleDecline(order)}
+                                        >
+                                            <Text style={styles.declineBtnText}>Decline</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                    {nextStatus && nextLabel && (
+                                        <TouchableOpacity
+                                            style={[
+                                                styles.actionBtn,
+                                                nextStatus === 'done' && styles.actionBtnDone,
+                                            ]}
+                                            onPress={() => handleUpdateStatus(order, nextStatus)}
+                                        >
+                                            <Text style={styles.actionBtnText}>{nextLabel}</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
                             </View>
                         </View>
                     );
@@ -225,7 +239,7 @@ const styles = StyleSheet.create({
     summaryItem: { flex: 1, alignItems: 'center' },
     summaryNum: { fontSize: 20, fontWeight: '700', color: '#1a1a1a' },
     summaryLabel: { fontSize: 11, color: '#888', marginTop: 2 },
-    summaryDivider: { width: 1, backgroundColor: '#eee', marginHorizontal: 8 },
+    summaryDivider: { width: 1, backgroundColor: '#eee' },
     filterScroll: {
         backgroundColor: '#fff',
         borderBottomWidth: 1, borderBottomColor: '#eee',
@@ -244,8 +258,7 @@ const styles = StyleSheet.create({
     emptyText: { color: '#aaa', fontSize: 14 },
     orderCard: {
         backgroundColor: '#fff', borderRadius: 12,
-        overflow: 'hidden',
-        borderWidth: 1, borderColor: '#eee',
+        overflow: 'hidden', borderWidth: 1, borderColor: '#eee',
     },
     orderHeader: {
         flexDirection: 'row', alignItems: 'center',
@@ -259,7 +272,13 @@ const styles = StyleSheet.create({
     },
     queueNum: { color: '#fff', fontWeight: '700', fontSize: 16 },
     orderMeta: { flex: 1, gap: 4 },
+    orderMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     orderTime: { fontSize: 13, color: '#888' },
+    orderTypeBadge: {
+        backgroundColor: '#f5f5f5', borderRadius: 6,
+        paddingHorizontal: 8, paddingVertical: 2,
+    },
+    orderTypeText: { fontSize: 11, color: '#555' },
     statusBadge: {
         alignSelf: 'flex-start',
         paddingHorizontal: 10, paddingVertical: 3,
@@ -272,13 +291,8 @@ const styles = StyleSheet.create({
     },
     paymentText: { fontSize: 12, color: '#555', fontWeight: '500' },
     orderItems: { padding: 12, gap: 6 },
-    orderItem: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-    },
-    orderItemQty: {
-        fontSize: 13, fontWeight: '700',
-        color: '#1a56db', minWidth: 28,
-    },
+    orderItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    orderItemQty: { fontSize: 13, fontWeight: '700', color: '#1a56db', minWidth: 28 },
     orderItemName: { flex: 1, fontSize: 14, color: '#1a1a1a' },
     orderItemPrice: { fontSize: 13, color: '#555', fontWeight: '500' },
     orderFooter: {
@@ -289,6 +303,12 @@ const styles = StyleSheet.create({
         backgroundColor: '#fafafa',
     },
     orderTotal: { fontSize: 15, fontWeight: '700', color: '#1a1a1a' },
+    footerActions: { flexDirection: 'row', gap: 8 },
+    declineBtn: {
+        backgroundColor: '#fde8e8', borderRadius: 8,
+        paddingHorizontal: 14, paddingVertical: 8,
+    },
+    declineBtnText: { color: '#e02424', fontWeight: '600', fontSize: 13 },
     actionBtn: {
         backgroundColor: '#1a56db', borderRadius: 8,
         paddingHorizontal: 16, paddingVertical: 8,

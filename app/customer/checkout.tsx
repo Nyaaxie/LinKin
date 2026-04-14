@@ -1,5 +1,3 @@
-// app/customer/checkout.tsx
-
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -7,7 +5,7 @@ import {
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import uuid from 'react-native-uuid';
 import { getNextQueueNumber, saveOrder } from '../../db/database';
@@ -16,13 +14,11 @@ import { Order, OrderItem } from '../../types';
 
 export default function Checkout() {
     const { paymentMethod } = useLocalSearchParams<{ paymentMethod: string }>();
-    const { cart, clearCart, getCartTotal } = useAppStore();
+    const { cart, clearCart, getCartTotal, orderType } = useAppStore();
     const [status, setStatus] = useState<'processing' | 'success' | 'error'>('processing');
     const [queueNumber, setQueueNumber] = useState<number | null>(null);
 
-    useEffect(() => {
-        processOrder();
-    }, []);
+    useEffect(() => { processOrder(); }, []);
 
     const processOrder = async () => {
         try {
@@ -47,6 +43,7 @@ export default function Checkout() {
                 queue_number: queue,
                 status: 'pending',
                 payment_method: (paymentMethod as 'gcash' | 'counter') ?? 'counter',
+                order_type: orderType,
                 total,
                 created_at: now,
                 items,
@@ -91,6 +88,9 @@ export default function Checkout() {
             <View style={styles.successCard}>
                 <Text style={styles.successIcon}>✅</Text>
                 <Text style={styles.successTitle}>Order Placed!</Text>
+                <Text style={styles.orderTypeLabel}>
+                    {orderType === 'takeout' ? '🥡 Take Out' : '🍽️ Dine In'}
+                </Text>
                 <Text style={styles.successSubtitle}>Your queue number is</Text>
 
                 <View style={styles.queueBox}>
@@ -111,19 +111,17 @@ export default function Checkout() {
 
                 <TouchableOpacity
                     style={styles.trackBtn}
-                    onPress={() =>
-                        router.replace({
-                            pathname: '/customer/queue',
-                            params: { queueNumber: queueNumber?.toString() },
-                        })
-                    }
+                    onPress={() => router.replace({
+                        pathname: '/customer/queue',
+                        params: { queueNumber: queueNumber?.toString() },
+                    })}
                 >
                     <Text style={styles.trackBtnText}>Track My Order</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                     style={styles.newOrderBtn}
-                    onPress={() => router.replace('/customer/menu')}
+                    onPress={() => router.replace('/')}
                 >
                     <Text style={styles.newOrderBtnText}>Place Another Order</Text>
                 </TouchableOpacity>
@@ -159,6 +157,7 @@ const styles = StyleSheet.create({
     },
     successIcon: { fontSize: 52 },
     successTitle: { fontSize: 26, fontWeight: '700', color: '#1a1a1a' },
+    orderTypeLabel: { fontSize: 14, fontWeight: '600', color: '#057a55' },
     successSubtitle: { fontSize: 15, color: '#888' },
     queueBox: {
         backgroundColor: '#057a55', borderRadius: 20,
@@ -176,8 +175,8 @@ const styles = StyleSheet.create({
     gcashReminderText: { fontSize: 13, color: '#057a55', textAlign: 'center' },
     trackBtn: {
         backgroundColor: '#057a55', borderRadius: 12,
-        paddingVertical: 14, width: '100%', alignItems: 'center',
-        marginTop: 4,
+        paddingVertical: 14, width: '100%',
+        alignItems: 'center', marginTop: 4,
     },
     trackBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
     newOrderBtn: {

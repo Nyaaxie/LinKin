@@ -1,5 +1,3 @@
-// app/customer/_layout.tsx  ← update to this
-
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 
@@ -45,9 +43,7 @@ export default function CustomerLayout() {
             />
             <Tabs.Screen
                 name="checkout"
-                options={{
-                    href: null, // hides from tab bar
-                }}
+                options={{ href: null }}
             />
         </Tabs>
     );
