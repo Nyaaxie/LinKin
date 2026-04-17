@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 
+
 export default function CashierLayout() {
     return (
         <Tabs
@@ -14,6 +15,13 @@ export default function CashierLayout() {
                 tabBarInactiveTintColor: 'rgba(255,255,255,0.5)',
             }}
         >
+            <Tabs.Screen
+                name="dashboard"
+                options={{
+                    href: null,
+                }}
+            />
+
             <Tabs.Screen
                 name="orders"
                 options={{
@@ -32,6 +40,18 @@ export default function CashierLayout() {
                     ),
                 }}
             />
+
+            <Tabs.Screen
+                name="analytics"
+                options={{
+                    title: 'Analytics',
+                    tabBarIcon: ({ color, size }) => (
+                        <Ionicons name="bar-chart-outline" size={size} color={color} />
+                    ),
+                }}
+
+            />
+
             <Tabs.Screen
                 name="inventory"
                 options={{
@@ -41,15 +61,7 @@ export default function CashierLayout() {
                     ),
                 }}
             />
-            <Tabs.Screen
-                name="analytics"
-                options={{
-                    title: 'Analytics',
-                    tabBarIcon: ({ color, size }) => (
-                        <Ionicons name="bar-chart-outline" size={size} color={color} />
-                    ),
-                }}
-            />
+
             <Tabs.Screen
                 name="settings"
                 options={{
@@ -59,6 +71,7 @@ export default function CashierLayout() {
                     ),
                 }}
             />
+
         </Tabs>
     );
 }

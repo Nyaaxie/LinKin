@@ -3,11 +3,14 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-    Alert, ScrollView,
+    Alert,
+    Image,
+    ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { getSetting } from '../../db/database';
 import { useAppStore } from '../../store/appStore';
@@ -52,7 +55,7 @@ export default function Cart() {
     if (cart.length === 0) {
         return (
             <View style={styles.emptyContainer}>
-                <Text style={styles.emptyIcon}>🛒</Text>
+                <Image source={require('../../assets/icons/shopping-cart.png')} style={styles.emptyIcon} />
                 <Text style={styles.emptyTitle}>Your cart is empty</Text>
                 <Text style={styles.emptySubtitle}>Add items from the menu to get started.</Text>
                 <TouchableOpacity
@@ -67,42 +70,77 @@ export default function Cart() {
 
     return (
         <View style={styles.container}>
+            <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+
             {/* Header */}
             <View style={styles.header}>
+                <TouchableOpacity
+                    onPress={() => router.back()}
+                    style={styles.backBtn}
+                    activeOpacity={0.7}
+                >
+                    <Text style={styles.backIcon}>←</Text>
+                </TouchableOpacity>
                 <Text style={styles.headerTitle}>Your Cart</Text>
-                <TouchableOpacity onPress={() => {
-                    Alert.alert('Clear Cart', 'Remove all items?', [
-                        { text: 'Cancel', style: 'cancel' },
-                        { text: 'Clear', style: 'destructive', onPress: clearCart },
-                    ]);
-                }}>
-                    <Text style={styles.clearText}>Clear</Text>
+                <TouchableOpacity
+                    onPress={() => {
+                        Alert.alert('Clear Cart', 'Remove all items?', [
+                            { text: 'Cancel', style: 'cancel' },
+                            { text: 'Clear', style: 'destructive', onPress: clearCart },
+                        ]);
+                    }}
+                    style={styles.clearBtn}
+                >
+                    <Text style={styles.clearText}>Clear all</Text>
                 </TouchableOpacity>
             </View>
 
-            <ScrollView contentContainerStyle={styles.content}>
-                {/* Cart items */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Order Summary</Text>
-                    <View style={styles.itemsCard}>
-                        {cart.map((item, index) => (
-                            <View
-                                key={item.id}
-                                style={[
-                                    styles.cartItem,
-                                    index < cart.length - 1 && styles.cartItemBorder,
-                                ]}
-                            >
-                                <View style={styles.cartItemInfo}>
-                                    <Text style={styles.cartItemName}>{item.name}</Text>
-                                    <Text style={styles.cartItemPrice}>
-                                        ₱{(item.price * item.quantity).toFixed(2)}
-                                    </Text>
+            <ScrollView
+                contentContainerStyle={styles.content}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* ── Order Summary ── */}
+                <Text style={styles.sectionLabel}>Order Summary</Text>
+                <View style={styles.card}>
+                    {cart.map((item, index) => (
+                        <View
+                            key={item.id}
+                            style={[
+                                styles.cartItem,
+                                index < cart.length - 1 && styles.cartItemBorder,
+                            ]}
+                        >
+                            {/* Item image thumbnail */}
+                            {item.image_path ? (
+                                <Image
+                                    source={{ uri: item.image_path }}
+                                    style={styles.itemThumb}
+                                    resizeMode="cover"
+                                />
+                            ) : (
+                                <View style={styles.itemThumbPlaceholder}>
+                                    <Text style={styles.itemThumbEmoji}>🍽️</Text>
                                 </View>
+                            )}
+
+                            {/* Name + unit price */}
+                            <View style={styles.itemMeta}>
+                                <Text style={styles.cartItemName} numberOfLines={2}>
+                                    {item.name}
+                                </Text>
+                                <Text style={styles.unitPrice}>₱{item.price.toFixed(2)} each</Text>
+                            </View>
+
+                            {/* Qty controls + subtotal */}
+                            <View style={styles.itemRight}>
+                                <Text style={styles.cartItemPrice}>
+                                    ₱{(item.price * item.quantity).toFixed(2)}
+                                </Text>
                                 <View style={styles.qtyControl}>
                                     <TouchableOpacity
                                         style={styles.qtyBtn}
                                         onPress={() => removeFromCart(item.id)}
+                                        activeOpacity={0.7}
                                     >
                                         <Text style={styles.qtyBtnText}>−</Text>
                                     </TouchableOpacity>
@@ -110,82 +148,98 @@ export default function Cart() {
                                     <TouchableOpacity
                                         style={styles.qtyBtn}
                                         onPress={() => addToCart(item)}
+                                        activeOpacity={0.7}
                                     >
                                         <Text style={styles.qtyBtnText}>+</Text>
                                     </TouchableOpacity>
                                 </View>
-                                <Text style={styles.unitPrice}>₱{item.price.toFixed(2)} each</Text>
                             </View>
-                        ))}
-                    </View>
+                        </View>
+                    ))}
                 </View>
 
-                {/* Payment method */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Payment Method</Text>
-                    <View style={styles.paymentRow}>
-                        <TouchableOpacity
-                            style={[
-                                styles.paymentCard,
-                                paymentMethod === 'counter' && styles.paymentCardActive,
-                            ]}
-                            onPress={() => setPaymentMethod('counter')}
-                        >
-                            <Text style={styles.paymentIcon}>💵</Text>
-                            <Text style={[
-                                styles.paymentLabel,
-                                paymentMethod === 'counter' && styles.paymentLabelActive,
-                            ]}>
-                                Pay at Counter
-                            </Text>
-                            <Text style={[
-                                styles.paymentDesc,
-                                paymentMethod === 'counter' && styles.paymentDescActive,
-                            ]}>
-                                Cash or card
-                            </Text>
-                        </TouchableOpacity>
+                {/* ── Payment Method ── */}
+                <Text style={styles.sectionLabel}>Payment Method</Text>
+                <View style={styles.paymentRow}>
+                    <TouchableOpacity
+                        style={[
+                            styles.paymentCard,
+                            paymentMethod === 'counter' && styles.paymentCardActive,
+                        ]}
+                        onPress={() => setPaymentMethod('counter')}
+                        activeOpacity={0.8}
+                    >
+                        <Image
+                            source={require('../../assets/icons/money.png')}
+                            style={styles.cardImage}
+                        />
+                        <Text style={[
+                            styles.paymentLabel,
+                            paymentMethod === 'counter' && styles.paymentLabelActive,
+                        ]}>
+                            Pay at Counter
+                        </Text>
+                        <Text style={[
+                            styles.paymentDesc,
+                            paymentMethod === 'counter' && styles.paymentDescActive,
+                        ]}>
+                            Cash or card
+                        </Text>
+                        {paymentMethod === 'counter' && (
+                            <View style={styles.selectedDot} />
+                        )}
+                    </TouchableOpacity>
 
-                        <TouchableOpacity
-                            style={[
-                                styles.paymentCard,
-                                paymentMethod === 'gcash' && styles.paymentCardActive,
-                            ]}
-                            onPress={() => setPaymentMethod('gcash')}
-                        >
-                            <Text style={styles.paymentIcon}>💚</Text>
-                            <Text style={[
-                                styles.paymentLabel,
-                                paymentMethod === 'gcash' && styles.paymentLabelActive,
-                            ]}>
-                                GCash
-                            </Text>
-                            <Text style={[
-                                styles.paymentDesc,
-                                paymentMethod === 'gcash' && styles.paymentDescActive,
-                            ]}>
-                                {gcashNumber || 'Scan QR at counter'}
-                            </Text>
-                        </TouchableOpacity>
-                    </View>
+                    <TouchableOpacity
+                        style={[
+                            styles.paymentCard,
+                            paymentMethod === 'gcash' && styles.paymentCardActive,
+                        ]}
+                        onPress={() => setPaymentMethod('gcash')}
+                        activeOpacity={0.8}
+                    >
+                        <Image
+                            source={require('../../assets/icons/gcash.png')}
+                            style={styles.cardImage}
+                        />
+                        <Text style={[
+                            styles.paymentLabel,
+                            paymentMethod === 'gcash' && styles.paymentLabelActive,
+                        ]}>
+                            GCash
+                        </Text>
+                        <Text style={[
+                            styles.paymentDesc,
+                            paymentMethod === 'gcash' && styles.paymentDescActive,
+                        ]}>
+                            {gcashNumber || 'Scan QR at counter'}
+                        </Text>
+                        {paymentMethod === 'gcash' && (
+                            <View style={styles.selectedDot} />
+                        )}
+                    </TouchableOpacity>
                 </View>
 
                 {/* GCash instructions */}
                 {paymentMethod === 'gcash' && gcashNumber && (
                     <View style={styles.gcashNote}>
-                        <Text style={styles.gcashNoteTitle}>💚 GCash Instructions</Text>
                         <Text style={styles.gcashNoteText}>
-                            Send payment to <Text style={styles.gcashNumber}>{gcashNumber}</Text> then
-                            show your receipt to the cashier for confirmation.
+                            Send payment to{' '}
+                            <Text style={styles.gcashNumber}>{gcashNumber}</Text>
+                            {' '}then show your receipt to the cashier for confirmation.
                         </Text>
                     </View>
                 )}
 
-                {/* Order total */}
+                {/* ── Order Total ── */}
                 <View style={styles.totalCard}>
                     <View style={styles.totalRow}>
-                        <Text style={styles.totalLabel}>Items ({cartCount})</Text>
+                        <Text style={styles.totalLabel}>Subtotal ({cartCount} items)</Text>
                         <Text style={styles.totalValue}>₱{cartTotal.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.totalRow}>
+                        <Text style={styles.totalLabel}>Service fee</Text>
+                        <Text style={[styles.totalValue, { color: '#6b7280' }]}>₱0.00</Text>
                     </View>
                     <View style={styles.totalDivider} />
                     <View style={styles.totalRow}>
@@ -197,105 +251,276 @@ export default function Cart() {
 
             {/* Place order button */}
             <View style={styles.footer}>
-                <TouchableOpacity style={styles.orderBtn} onPress={handlePlaceOrder}>
-                    <Text style={styles.orderBtnText}>
-                        Place Order · ₱{cartTotal.toFixed(2)}
-                    </Text>
-                </TouchableOpacity>
+                <View style={styles.footerInner}>
+                    <View>
+                        <Text style={styles.footerLabel}>{cartCount} item{cartCount !== 1 ? 's' : ''}</Text>
+                        <Text style={styles.footerTotal}>₱{cartTotal.toFixed(2)}</Text>
+                    </View>
+                    <TouchableOpacity
+                        style={styles.orderBtn}
+                        onPress={handlePlaceOrder}
+                        activeOpacity={0.9}
+                    >
+                        <Text style={styles.orderBtnText}>Place Order →</Text>
+                    </TouchableOpacity>
+                </View>
             </View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f5f5f5' },
+    container: { flex: 1, backgroundColor: '#f3f4f6' },
+
+    // ─── Empty ────────────────────────────────────
     emptyContainer: {
-        flex: 1, alignItems: 'center',
-        justifyContent: 'center', padding: 32, gap: 10,
-    },
-    emptyIcon: { fontSize: 56 },
-    emptyTitle: { fontSize: 20, fontWeight: '700', color: '#1a1a1a' },
-    emptySubtitle: { fontSize: 14, color: '#888', textAlign: 'center' },
-    browseBtn: {
-        backgroundColor: '#057a55', borderRadius: 12,
-        paddingHorizontal: 24, paddingVertical: 12, marginTop: 8,
-    },
-    browseBtnText: { color: '#fff', fontWeight: '600', fontSize: 15 },
-    header: {
-        flexDirection: 'row', alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 16, paddingTop: 56, paddingBottom: 12,
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 32,
+        gap: 10,
         backgroundColor: '#fff',
-        borderBottomWidth: 1, borderBottomColor: '#eee',
     },
-    headerTitle: { fontSize: 22, fontWeight: '700', color: '#1a1a1a' },
-    clearText: { fontSize: 14, color: '#e02424', fontWeight: '500' },
-    content: { padding: 16, gap: 16, paddingBottom: 32 },
-    section: { gap: 8 },
-    sectionTitle: { fontSize: 14, fontWeight: '600', color: '#555' },
-    itemsCard: {
-        backgroundColor: '#fff', borderRadius: 12,
-        borderWidth: 1, borderColor: '#eee', overflow: 'hidden',
+    emptyIcon: { width: 72, height: 72, marginBottom: 8 },
+    emptyTitle: { fontSize: 20, fontWeight: '800', color: '#111827' },
+    emptySubtitle: { fontSize: 14, color: '#9ca3af', textAlign: 'center' },
+    browseBtn: {
+        backgroundColor: '#046c4e',
+        borderRadius: 14,
+        paddingHorizontal: 28,
+        paddingVertical: 13,
+        marginTop: 12,
     },
-    cartItem: { padding: 14, gap: 6 },
-    cartItemBorder: {
-        borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
-    },
-    cartItemInfo: {
+    browseBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+
+    // ─── Header ───────────────────────────────────
+    header: {
         flexDirection: 'row',
-        justifyContent: 'space-between', alignItems: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 16,
+        paddingTop: 54,
+        paddingBottom: 14,
+        backgroundColor: '#fff',
+        borderBottomWidth: 1,
+        borderBottomColor: '#e5e7eb',
+        gap: 10,
     },
-    cartItemName: { fontSize: 15, fontWeight: '600', color: '#1a1a1a', flex: 1 },
-    cartItemPrice: { fontSize: 15, fontWeight: '700', color: '#057a55' },
+    backBtn: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        backgroundColor: '#f3f4f6',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    backIcon: { fontSize: 18, color: '#374151', fontWeight: '700' },
+    headerTitle: { flex: 1, fontSize: 20, fontWeight: '800', color: '#111827' },
+    clearBtn: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: '#fef2f2',
+    },
+    clearText: { fontSize: 13, color: '#dc2626', fontWeight: '600' },
+
+    // ─── Content ──────────────────────────────────
+    content: { padding: 16, gap: 10, paddingBottom: 36 },
+
+    sectionLabel: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#9ca3af',
+        textTransform: 'uppercase',
+        letterSpacing: 0.8,
+        marginTop: 6,
+        marginBottom: 2,
+    },
+
+    card: {
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        overflow: 'hidden',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+        elevation: 2,
+    },
+
+    // ─── Cart item ────────────────────────────────
+    cartItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 12,
+        gap: 12,
+    },
+    cartItemBorder: {
+        borderBottomWidth: 1,
+        borderBottomColor: '#f3f4f6',
+    },
+    itemThumb: {
+        width: 62,
+        height: 62,
+        borderRadius: 10,
+        backgroundColor: '#f3f4f6',
+    },
+    itemThumbPlaceholder: {
+        width: 62,
+        height: 62,
+        borderRadius: 10,
+        backgroundColor: '#ecfdf5',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    itemThumbEmoji: { fontSize: 26 },
+
+    itemMeta: {
+        flex: 1,
+        gap: 3,
+    },
+    cartItemName: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#111827',
+        lineHeight: 19,
+    },
+    unitPrice: { fontSize: 12, color: '#9ca3af' },
+
+    itemRight: {
+        alignItems: 'flex-end',
+        gap: 8,
+    },
+    cartItemPrice: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: '#046c4e',
+    },
     qtyControl: {
-        flexDirection: 'row', alignItems: 'center', gap: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#f3f4f6',
+        borderRadius: 10,
+        overflow: 'hidden',
     },
     qtyBtn: {
-        width: 32, height: 32, borderRadius: 8,
-        backgroundColor: '#f0faf5',
-        alignItems: 'center', justifyContent: 'center',
+        width: 30,
+        height: 30,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#ecfdf5',
     },
-    qtyBtnText: { fontSize: 18, fontWeight: '700', color: '#057a55' },
-    qtyNum: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', minWidth: 20, textAlign: 'center' },
-    unitPrice: { fontSize: 12, color: '#aaa' },
+    qtyBtnText: { fontSize: 17, fontWeight: '800', color: '#046c4e' },
+    qtyNum: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#111827',
+        minWidth: 26,
+        textAlign: 'center',
+    },
+
+    // ─── Payment ──────────────────────────────────
     paymentRow: { flexDirection: 'row', gap: 10 },
     paymentCard: {
-        flex: 1, backgroundColor: '#fff', borderRadius: 12,
-        padding: 14, alignItems: 'center', gap: 4,
-        borderWidth: 2, borderColor: '#eee',
+        flex: 1,
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        padding: 14,
+        alignItems: 'center',
+        gap: 4,
+        borderWidth: 2,
+        borderColor: '#e5e7eb',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.04,
+        shadowRadius: 3,
+        elevation: 1,
     },
-    paymentCardActive: { borderColor: '#057a55', backgroundColor: '#f0faf5' },
-    paymentIcon: { fontSize: 28 },
-    paymentLabel: { fontSize: 13, fontWeight: '600', color: '#1a1a1a' },
-    paymentLabelActive: { color: '#057a55' },
-    paymentDesc: { fontSize: 11, color: '#aaa', textAlign: 'center' },
-    paymentDescActive: { color: '#057a55' },
+    paymentCardActive: {
+        borderColor: '#046c4e',
+        backgroundColor: '#f0fdf4',
+    },
+    cardImage: {
+        width: '100%',
+        resizeMode: 'contain',
+        height: 35,
+        marginBottom: 6,
+    },
+    paymentLabel: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#374151',
+    },
+    paymentLabelActive: { color: '#046c4e' },
+    paymentDesc: {
+        fontSize: 11,
+        color: '#9ca3af',
+        textAlign: 'center',
+    },
+    paymentDescActive: { color: '#065f46' },
+    selectedDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: '#046c4e',
+        marginTop: 4,
+    },
+
+    // ─── GCash note ───────────────────────────────
     gcashNote: {
-        backgroundColor: '#f0faf5', borderRadius: 12,
-        padding: 14, gap: 6,
-        borderWidth: 1, borderColor: '#6ee7b7',
+        backgroundColor: '#f0fdf4',
+        borderRadius: 14,
+        padding: 14,
+        borderWidth: 1,
+        borderColor: '#a7f3d0',
     },
-    gcashNoteTitle: { fontSize: 14, fontWeight: '600', color: '#057a55' },
-    gcashNoteText: { fontSize: 13, color: '#555', lineHeight: 20 },
-    gcashNumber: { fontWeight: '700', color: '#057a55' },
+    gcashNoteText: { fontSize: 13, color: '#374151', lineHeight: 20 },
+    gcashNumber: { fontWeight: '800', color: '#046c4e' },
+
+    // ─── Total card ───────────────────────────────
     totalCard: {
-        backgroundColor: '#fff', borderRadius: 12,
-        padding: 16, gap: 10,
-        borderWidth: 1, borderColor: '#eee',
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        padding: 16,
+        gap: 10,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.04,
+        shadowRadius: 3,
+        elevation: 1,
     },
-    totalRow: { flexDirection: 'row', justifyContent: 'space-between' },
-    totalLabel: { fontSize: 14, color: '#888' },
-    totalValue: { fontSize: 14, color: '#1a1a1a', fontWeight: '500' },
-    totalDivider: { height: 1, backgroundColor: '#f0f0f0' },
-    grandTotalLabel: { fontSize: 16, fontWeight: '700', color: '#1a1a1a' },
-    grandTotalValue: { fontSize: 18, fontWeight: '700', color: '#057a55' },
+    totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    totalLabel: { fontSize: 14, color: '#6b7280' },
+    totalValue: { fontSize: 14, color: '#374151', fontWeight: '600' },
+    totalDivider: { height: 1, backgroundColor: '#f3f4f6' },
+    grandTotalLabel: { fontSize: 16, fontWeight: '800', color: '#111827' },
+    grandTotalValue: { fontSize: 20, fontWeight: '800', color: '#046c4e' },
+
+    // ─── Footer ───────────────────────────────────
     footer: {
-        padding: 16, backgroundColor: '#fff',
-        borderTopWidth: 1, borderTopColor: '#eee',
+        backgroundColor: '#fff',
+        borderTopWidth: 1,
+        borderTopColor: '#e5e7eb',
+        paddingHorizontal: 16,
+        paddingTop: 14,
+        paddingBottom: 28,
     },
+    footerInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    footerLabel: { fontSize: 12, color: '#9ca3af', fontWeight: '500' },
+    footerTotal: { fontSize: 20, fontWeight: '800', color: '#111827' },
     orderBtn: {
-        backgroundColor: '#057a55', borderRadius: 14,
-        padding: 16, alignItems: 'center',
+        backgroundColor: '#046c4e',
+        borderRadius: 14,
+        paddingVertical: 14,
+        paddingHorizontal: 26,
+        shadowColor: '#046c4e',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 6,
     },
-    orderBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+    orderBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
 });

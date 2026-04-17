@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
+    Image,
     Modal, Pressable,
     StyleSheet,
     Text, TouchableOpacity,
@@ -69,28 +70,33 @@ export default function Home() {
             {/* Branding */}
             <View style={styles.branding}>
                 <Text style={styles.restaurantName}>{restaurantName}</Text>
-                <Text style={styles.welcome}>Welcome! How will you be dining today?</Text>
+                <Text style={styles.welcome}>Welcome! How would you like to enjoy your meal?</Text>
             </View>
 
             {/* Order type cards */}
             <View style={styles.cardRow}>
                 <TouchableOpacity
                     style={[styles.card, styles.dineInCard]}
-                    onPress={() => handleOrderType('dine_in')}
-                >
-                    <Text style={styles.cardEmoji}>🍽️</Text>
-                    <Text style={styles.cardTitle}>Dine In</Text>
+                    onPress={() => handleOrderType('dine_in')}>
+                    <Image
+                        source={require('../assets/icons/food.png')}
+                        style={styles.cardImage}
+                    />
+                    <Text style={styles.cardTitle}>DINE IN</Text>
                     <Text style={styles.cardDesc}>Eat here at the restaurant</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                     style={[styles.card, styles.takeoutCard]}
-                    onPress={() => handleOrderType('takeout')}
-                >
-                    <Text style={styles.cardEmoji}>🥡</Text>
-                    <Text style={styles.cardTitle}>Take Out</Text>
+                    onPress={() => handleOrderType('takeout')}>
+                    <Image
+                        source={require('../assets/icons/take-out.png')}
+                        style={styles.cardImage}
+                    />
+                    <Text style={styles.cardTitle}>TAKE OUT</Text>
                     <Text style={styles.cardDesc}>Pack and bring home</Text>
                 </TouchableOpacity>
+
             </View>
 
             <Text style={styles.tapHint}>Tap a card to start ordering</Text>
@@ -159,9 +165,20 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
+
     container: {
         flex: 1, backgroundColor: '#f5f5f5',
         alignItems: 'center', justifyContent: 'center', padding: 24,
+    },
+
+    cardImage: {
+        width: 80,
+        height: 80,
+        marginBottom: 10,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.2,
+        shadowRadius: 10,
     },
     secretBtn: {
         position: 'absolute', top: 40, right: 0,

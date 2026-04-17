@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+    Image,
     ScrollView,
     StyleSheet,
     Text,
@@ -232,7 +233,7 @@ export default function Queue() {
                                     </Text>
                                     <View style={styles.waitingPayment}>
                                         <Text style={styles.waitingPaymentText}>
-                                            {o.payment_method === 'gcash' ? '💚 GCash' : '💵 Counter'}
+                                            {o.payment_method === 'gcash' ? ' GCash' : ' Counter'}
                                         </Text>
                                     </View>
                                 </View>
@@ -245,7 +246,7 @@ export default function Queue() {
             {/* Empty state */}
             {orders.length === 0 && (
                 <View style={styles.emptyCard}>
-                    <Text style={styles.emptyIcon}>🎉</Text>
+                    <Image style={styles.emptyIcon} source={require('../../assets/icons/shopping-bag.png')} />
                     <Text style={styles.emptyTitle}>No active orders</Text>
                     <Text style={styles.emptySubtitle}>Queue is clear right now.</Text>
                 </View>
@@ -281,6 +282,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row', alignItems: 'center',
         padding: 14, gap: 12,
     },
+
     trackedIcon: { fontSize: 32 },
     trackedInfo: { flex: 1 },
     trackedStatus: { fontSize: 16, fontWeight: '700' },
@@ -354,7 +356,7 @@ const styles = StyleSheet.create({
         padding: 32, alignItems: 'center', gap: 8,
         borderWidth: 1, borderColor: '#eee',
     },
-    emptyIcon: { fontSize: 40 },
+    emptyIcon: { width: 45, height: 45 },
     emptyTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },
     emptySubtitle: { fontSize: 14, color: '#aaa' },
     homeBtn: {

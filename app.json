@@ -3,7 +3,7 @@
     "name": "restaurant-pos",
     "slug": "restaurant-pos",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "automatic",
     "icon": "./assets/images/icon.png",
     "scheme": "restaurantpos",
     "userInterfaceStyle": "automatic",

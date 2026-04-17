@@ -1,32 +1,186 @@
+// app/customer/menu.tsx
+
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+    Animated,
     FlatList,
     Image,
+    Platform,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
     View,
+    useWindowDimensions
 } from 'react-native';
 import { getCategories, getMenuItems, getSetting } from '../../db/database';
 import { useAppStore } from '../../store/appStore';
 import { Category, MenuItem } from '../../types';
 
+// ─── Design tokens ────────────────────────────────────────────────────────────
+const GREEN = '#065f46';  // deep forest green (header & CTAs)
+const GREEN2 = '#059669';  // mid green (accents)
+const GREEN3 = '#d1fae5';  // light green tint (qty control bg)
+const WHITE = '#ffffff';
+const CREAM = '#f8f7f3';  // warm off-white page bg
+const CARD = '#ffffff';
+const BORDER = '#e8e8e4';
+const TEXT1 = '#141412';
+const TEXT2 = '#6b6b60';
+const TEXT3 = '#a8a89d';
+
+// ─── Qty button with spring ───────────────────────────────────────────────────
+function QtyButton({
+    label,
+    onPress,
+    color,
+    bg,
+}: {
+    label: string;
+    onPress: () => void;
+    color: string;
+    bg: string;
+}) {
+    const scale = useRef(new Animated.Value(1)).current;
+    const tap = () => {
+        Animated.sequence([
+            Animated.spring(scale, { toValue: 0.82, useNativeDriver: true, speed: 60 }),
+            Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30 }),
+        ]).start();
+        onPress();
+    };
+    return (
+        <TouchableOpacity onPress={tap} activeOpacity={1}>
+            <Animated.View
+                style={[
+                    QS.qtyBtn,
+                    { backgroundColor: bg, transform: [{ scale }] },
+                ]}
+            >
+                <Text style={[QS.qtyBtnText, { color }]}>{label}</Text>
+            </Animated.View>
+        </TouchableOpacity>
+    );
+}
+
+const QS = StyleSheet.create({
+    qtyBtn: {
+        width: 32, height: 32,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    qtyBtnText: { fontSize: 20, fontWeight: '800', lineHeight: 22 },
+});
+
+// ─── Menu item card ───────────────────────────────────────────────────────────
+function ItemCard({
+    item,
+    qty,
+    cardWidth,
+    onAdd,
+    onRemove,
+}: {
+    item: MenuItem;
+    qty: number;
+    cardWidth: number;
+    onAdd: () => void;
+    onRemove: () => void;
+}) {
+    const fadeIn = useRef(new Animated.Value(0)).current;
+    useEffect(() => {
+        Animated.timing(fadeIn, { toValue: 1, duration: 280, delay: 60, useNativeDriver: true }).start();
+    }, []);
+
+    return (
+        <Animated.View style={[S.itemCard, { width: cardWidth, opacity: fadeIn }]}>
+            {/* Photo */}
+            <View style={[S.itemPhotoWrap, { height: cardWidth * 0.72 }]}>
+                {item.image_path ? (
+                    <Image
+                        source={{ uri: item.image_path }}
+                        style={S.itemPhoto}
+                        resizeMode="cover"
+                    />
+                ) : (
+                    <View style={[S.itemPhotoPlaceholder, { height: cardWidth * 0.72 }]}>
+                        <Text style={S.itemPhotoEmoji}>🍽️</Text>
+                    </View>
+                )}
+                {/* Qty badge overlay when in cart */}
+                {qty > 0 && (
+                    <View style={S.cartBadgeOverlay}>
+                        <Text style={S.cartBadgeOverlayText}>{qty}</Text>
+                    </View>
+                )}
+            </View>
+
+            {/* Info */}
+            <View style={S.itemInfo}>
+                <Text style={S.itemName} numberOfLines={2}>{item.name}</Text>
+                <Text style={S.itemPrice}>₱{item.price.toFixed(2)}</Text>
+            </View>
+
+            {/* Action */}
+            <View style={S.itemAction}>
+                {qty === 0 ? (
+                    <TouchableOpacity style={S.addBtn} onPress={onAdd} activeOpacity={0.85}>
+                        <Text style={S.addBtnText}>Add  +</Text>
+                    </TouchableOpacity>
+                ) : (
+                    <View style={S.qtyControl}>
+                        <QtyButton label="−" onPress={onRemove} color={GREEN} bg={GREEN3} />
+                        <Text style={S.qtyNum}>{qty}</Text>
+                        <QtyButton label="+" onPress={onAdd} color={WHITE} bg={GREEN2} />
+                    </View>
+                )}
+            </View>
+        </Animated.View>
+    );
+}
+
+// ─── Main ─────────────────────────────────────────────────────────────────────
 export default function CustomerMenu() {
     const { orderType } = useLocalSearchParams<{ orderType: string }>();
+    const { width, height } = useWindowDimensions();
+    const isTablet = width >= 768;
+    const isLandscape = width > height;
+
+    // Column count
+    const numCols = isTablet ? (isLandscape ? 4 : 3) : isLandscape ? 3 : 2;
+    const GAP = 12;
+    const SIDE = isTablet ? 20 : 14;
+    const cardWidth = (width - SIDE * 2 - GAP * (numCols - 1)) / numCols;
+
     const [categories, setCategories] = useState<Category[]>([]);
     const [items, setItems] = useState<MenuItem[]>([]);
     const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
     const [search, setSearch] = useState('');
     const [restaurantName, setRestaurantName] = useState('My Restaurant');
+    const [searchFocused, setSearchFocused] = useState(false);
 
     const { addToCart, removeFromCart, cart, getCartTotal, getCartCount, setOrderType } = useAppStore();
+
+    const cartSlide = useRef(new Animated.Value(80)).current;
+    const cartCount = getCartCount();
+    const cartTotal = getCartTotal();
 
     useEffect(() => {
         if (orderType) setOrderType(orderType as 'dine_in' | 'takeout');
     }, [orderType]);
+
+    // Cart bar animation
+    useEffect(() => {
+        Animated.spring(cartSlide, {
+            toValue: cartCount > 0 ? 0 : 100,
+            useNativeDriver: true,
+            damping: 16,
+            stiffness: 140,
+        }).start();
+    }, [cartCount]);
 
     useFocusEffect(
         useCallback(() => {
@@ -59,202 +213,390 @@ export default function CustomerMenu() {
     };
 
     const getItemQty = (id: string) => cart.find((c) => c.id === id)?.quantity ?? 0;
-    const cartCount = getCartCount();
-    const cartTotal = getCartTotal();
+
+    const renderItem = ({ item }: { item: MenuItem }) => (
+        <ItemCard
+            item={item}
+            qty={getItemQty(item.id)}
+            cardWidth={cardWidth}
+            onAdd={() => addToCart(item)}
+            onRemove={() => removeFromCart(item.id)}
+        />
+    );
+
+    const isTakeout = orderType === 'takeout';
 
     return (
-        <View style={styles.container}>
-            {/* Header */}
-            <View style={styles.header}>
-                <View style={styles.headerTop}>
-                    <Text style={styles.restaurantName}>{restaurantName}</Text>
-                    <View style={styles.orderTypePill}>
-                        <Text style={styles.orderTypePillText}>
-                            {orderType === 'takeout' ? '🥡 Take Out' : '🍽️ Dine In'}
+        <View style={S.root}>
+            <StatusBar barStyle="light-content" backgroundColor={GREEN} />
+
+            {/* ── Header ── */}
+            <View style={S.header}>
+                <View style={S.headerTop}>
+                    <View style={S.headerLeft}>
+                        <Text style={S.headerGreeting}>Welcome to</Text>
+                        <Text style={S.headerRestaurant} numberOfLines={1}>
+                            {restaurantName}
+                        </Text>
+                    </View>
+                    <View style={[S.orderTypePill, isTakeout && S.orderTypePillAlt]}>
+                        <Text style={S.orderTypePillText}>
+                            {isTakeout ? '🛍  Take Out' : '🍴  Dine In'}
                         </Text>
                     </View>
                 </View>
-                <Text style={styles.headerSub}>What would you like to order?</Text>
-                <TextInput
-                    style={styles.searchInput}
-                    value={search}
-                    onChangeText={handleSearch}
-                    placeholder="Search menu..."
-                    placeholderTextColor="#aaa"
-                />
+
+                {/* Search bar */}
+                <View style={[S.searchBar, searchFocused && S.searchBarFocused]}>
+                    <Text style={S.searchIcon}>🔍</Text>
+                    <TextInput
+                        style={S.searchInput}
+                        value={search}
+                        onChangeText={handleSearch}
+                        placeholder="Search dishes…"
+                        placeholderTextColor="rgba(255,255,255,0.5)"
+                        onFocus={() => setSearchFocused(true)}
+                        onBlur={() => setSearchFocused(false)}
+                        returnKeyType="search"
+                    />
+                    {search.length > 0 && (
+                        <TouchableOpacity onPress={() => handleSearch('')} style={S.searchClear}>
+                            <Text style={S.searchClearText}>✕</Text>
+                        </TouchableOpacity>
+                    )}
+                </View>
             </View>
 
-            {/* Category tabs */}
-            <ScrollView
-                horizontal showsHorizontalScrollIndicator={false}
-                style={styles.catScroll}
-                contentContainerStyle={styles.catContent}
-            >
-                {categories.map((cat) => (
-                    <TouchableOpacity
-                        key={cat.id}
-                        style={[styles.catTab, selectedCategory?.id === cat.id && styles.catTabActive]}
-                        onPress={() => handleCategorySelect(cat)}
-                    >
-                        <Text style={[styles.catTabText, selectedCategory?.id === cat.id && styles.catTabTextActive]}>
-                            {cat.name}
-                        </Text>
-                    </TouchableOpacity>
-                ))}
-            </ScrollView>
+            {/* ── Category tabs ── */}
+            <View style={S.catBar}>
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={S.catContent}
+                >
+                    {categories.map((cat) => {
+                        const active = selectedCategory?.id === cat.id;
+                        return (
+                            <TouchableOpacity
+                                key={cat.id}
+                                style={[S.catTab, active && S.catTabActive]}
+                                onPress={() => handleCategorySelect(cat)}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={[S.catTabText, active && S.catTabTextActive]}>
+                                    {cat.name}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </ScrollView>
+            </View>
 
-            {/* Menu grid */}
+            {/* ── Count label ── */}
+            {items.length > 0 && (
+                <View style={S.countRow}>
+                    <Text style={S.countText}>
+                        {search
+                            ? `${items.length} result${items.length !== 1 ? 's' : ''} for "${search}"`
+                            : `${items.length} item${items.length !== 1 ? 's' : ''} available`}
+                    </Text>
+                </View>
+            )}
+
+            {/* ── Menu grid ── */}
             <FlatList
                 data={items}
                 keyExtractor={(item) => item.id}
-                numColumns={2}
-                contentContainerStyle={styles.grid}
-                columnWrapperStyle={styles.gridRow}
+                numColumns={numCols}
+                key={`cols-${numCols}`}
+                contentContainerStyle={[S.grid, { padding: SIDE, gap: GAP, paddingBottom: 120 }]}
+                columnWrapperStyle={numCols > 1 ? { gap: GAP } : undefined}
+                showsVerticalScrollIndicator={false}
                 ListEmptyComponent={
-                    <View style={styles.empty}>
-                        <Text style={styles.emptyText}>No items available.</Text>
+                    <View style={S.empty}>
+                        <Text style={S.emptyEmoji}>🍽️</Text>
+                        <Text style={S.emptyTitle}>Nothing here yet</Text>
+                        <Text style={S.emptyText}>
+                            {search
+                                ? `No dishes matching "${search}"`
+                                : 'No items available in this category.'}
+                        </Text>
                     </View>
                 }
-                renderItem={({ item }) => {
-                    const qty = getItemQty(item.id);
-                    return (
-                        <View style={styles.itemCard}>
-                            {/* Conditional Image Rendering */}
-                            {item.image_path ? (
-                                <Image
-                                    source={{ uri: item.image_path }}
-                                    style={styles.itemImage}
-                                />
-                            ) : (
-                                <View style={styles.itemImagePlaceholder}>
-                                    <Text style={styles.itemImageEmoji}>🍽️</Text>
-                                </View>
-                            )}
-
-                            <View style={styles.itemInfo}>
-                                <Text style={styles.itemName} numberOfLines={2}>{item.name}</Text>
-                                <Text style={styles.itemPrice}>₱{item.price.toFixed(2)}</Text>
-                            </View>
-
-                            <View style={styles.itemActions}>
-                                {qty === 0 ? (
-                                    <TouchableOpacity style={styles.addBtn} onPress={() => addToCart(item)}>
-                                        <Text style={styles.addBtnText}>Add</Text>
-                                    </TouchableOpacity>
-                                ) : (
-                                    <View style={styles.qtyControl}>
-                                        <TouchableOpacity style={styles.qtyBtn} onPress={() => removeFromCart(item.id)}>
-                                            <Text style={styles.qtyBtnText}>−</Text>
-                                        </TouchableOpacity>
-                                        <Text style={styles.qtyNum}>{qty}</Text>
-                                        <TouchableOpacity style={styles.qtyBtn} onPress={() => addToCart(item)}>
-                                            <Text style={styles.qtyBtnText}>+</Text>
-                                        </TouchableOpacity>
-                                    </View>
-                                )}
-                            </View>
-                        </View>
-                    );
-                }}
+                renderItem={renderItem}
             />
 
-            {/* Cart floating bar */}
-            {cartCount > 0 && (
+            {/* ── Floating cart bar ── */}
+            <Animated.View
+                style={[
+                    S.cartBar,
+                    { transform: [{ translateY: cartSlide }] },
+                    isTablet && { left: 40, right: 40, bottom: 28 },
+                ]}
+                pointerEvents={cartCount > 0 ? 'auto' : 'none'}
+            >
                 <TouchableOpacity
-                    style={styles.cartBar}
+                    style={S.cartBarInner}
                     onPress={() => router.push('/customer/cart')}
+                    activeOpacity={0.9}
                 >
-                    <View style={styles.cartBadge}>
-                        <Text style={styles.cartBadgeText}>{cartCount}</Text>
+                    <View style={S.cartCountBadge}>
+                        <Text style={S.cartCountText}>{cartCount}</Text>
                     </View>
-                    <Text style={styles.cartBarText}>View Cart</Text>
-                    <Text style={styles.cartBarTotal}>₱{cartTotal.toFixed(2)}</Text>
+                    <Text style={S.cartBarLabel}>View Cart</Text>
+                    <Text style={S.cartBarTotal}>₱{cartTotal.toFixed(2)}</Text>
+                    <Text style={S.cartArrow}>→</Text>
                 </TouchableOpacity>
-            )}
+            </Animated.View>
         </View>
     );
 }
 
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f5f5f5' },
+// ─── Styles ───────────────────────────────────────────────────────────────────
+const S = StyleSheet.create({
+    root: { flex: 1, backgroundColor: CREAM },
+
+    // Header
     header: {
-        backgroundColor: '#057a55',
-        paddingTop: 56, paddingBottom: 16,
-        paddingHorizontal: 16, gap: 6,
+        backgroundColor: GREEN,
+        paddingTop: Platform.OS === 'ios' ? 54 : 40,
+        paddingHorizontal: 18,
+        paddingBottom: 18,
+        gap: 14,
     },
     headerTop: {
-        flexDirection: 'row', alignItems: 'center',
+        flexDirection: 'row',
+        alignItems: 'flex-start',
         justifyContent: 'space-between',
+        gap: 10,
     },
-    restaurantName: { fontSize: 22, fontWeight: '700', color: '#fff', flex: 1 },
+    headerLeft: { flex: 1, gap: 2 },
+    headerGreeting: {
+        fontSize: 12,
+        color: 'rgba(255,255,255,0.6)',
+        fontWeight: '500',
+        letterSpacing: 0.3,
+    },
+    headerRestaurant: {
+        fontSize: 24,
+        fontWeight: '800',
+        color: WHITE,
+        letterSpacing: -0.4,
+    },
     orderTypePill: {
+        marginTop: 4,
+        backgroundColor: 'rgba(255,255,255,0.14)',
+        borderRadius: 20,
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.22)',
+    },
+    orderTypePillAlt: {
+        backgroundColor: 'rgba(251,191,36,0.18)',
+        borderColor: 'rgba(251,191,36,0.35)',
+    },
+    orderTypePillText: { fontSize: 12, color: WHITE, fontWeight: '700' },
+
+    // Search
+    searchBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255,255,255,0.13)',
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        gap: 8,
+        borderWidth: 1.5,
+        borderColor: 'rgba(255,255,255,0.18)',
+    },
+    searchBarFocused: {
         backgroundColor: 'rgba(255,255,255,0.2)',
-        borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4,
+        borderColor: 'rgba(255,255,255,0.5)',
     },
-    orderTypePillText: { fontSize: 12, color: '#fff', fontWeight: '600' },
-    headerSub: { fontSize: 14, color: 'rgba(255,255,255,0.8)' },
+    searchIcon: { fontSize: 14 },
     searchInput: {
-        backgroundColor: '#fff', borderRadius: 10,
-        paddingHorizontal: 14, paddingVertical: 10,
-        fontSize: 14, color: '#1a1a1a', marginTop: 4,
+        flex: 1,
+        paddingVertical: 11,
+        fontSize: 14,
+        color: WHITE,
+        fontWeight: '500',
     },
-    catScroll: {
-        backgroundColor: '#fff',
-        borderBottomWidth: 1, borderBottomColor: '#eee',
-        maxHeight: 52,
+    searchClear: { padding: 4 },
+    searchClearText: { color: 'rgba(255,255,255,0.6)', fontSize: 13, fontWeight: '700' },
+
+    // Category tabs
+    catBar: {
+        backgroundColor: WHITE,
+        borderBottomWidth: 1,
+        borderBottomColor: BORDER,
     },
-    catContent: { paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
+    catContent: {
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        gap: 8,
+    },
     catTab: {
-        paddingHorizontal: 16, paddingVertical: 6,
-        borderRadius: 20, backgroundColor: '#f0f0f0',
+        paddingHorizontal: 18,
+        paddingVertical: 8,
+        borderRadius: 20,
+        backgroundColor: CREAM,
+        borderWidth: 1,
+        borderColor: BORDER,
     },
-    catTabActive: { backgroundColor: '#057a55' },
-    catTabText: { fontSize: 13, fontWeight: '500', color: '#666' },
-    catTabTextActive: { color: '#fff' },
-    grid: { padding: 12, gap: 10, paddingBottom: 100 },
-    gridRow: { gap: 10 },
+    catTabActive: {
+        backgroundColor: GREEN,
+        borderColor: GREEN,
+    },
+    catTabText: { fontSize: 13, fontWeight: '600', color: TEXT2 },
+    catTabTextActive: { color: WHITE },
+
+    // Count
+    countRow: {
+        paddingHorizontal: 16,
+        paddingTop: 12,
+        paddingBottom: 2,
+    },
+    countText: { fontSize: 12, color: TEXT3, fontWeight: '500' },
+
+    // Grid
+    grid: { gap: 12 },
+
+    // Item card
     itemCard: {
-        flex: 1, backgroundColor: '#fff',
-        borderRadius: 12, overflow: 'hidden',
-        borderWidth: 1, borderColor: '#eee',
+        backgroundColor: CARD,
+        borderRadius: 16,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: BORDER,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.07,
+        shadowRadius: 8,
+        elevation: 3,
     },
-    itemImagePlaceholder: {
-        height: 90, backgroundColor: '#f0faf5',
-        alignItems: 'center', justifyContent: 'center',
+    itemPhotoWrap: {
+        position: 'relative',
+        backgroundColor: '#f0f7f4',
+        overflow: 'hidden',
     },
-    itemImage: { width: '100%', height: '75%', },
-    itemImageEmoji: { fontSize: 36 },
-    itemInfo: { padding: 10, gap: 4 },
-    itemName: { fontSize: 13, fontWeight: '600', color: '#1a1a1a', lineHeight: 18 },
-    itemPrice: { fontSize: 14, fontWeight: '700', color: '#057a55' },
-    itemActions: { paddingHorizontal: 10, paddingBottom: 10 },
+    itemPhoto: { width: '100%', height: '100%' },
+    itemPhotoPlaceholder: {
+        width: '100%',
+        backgroundColor: '#ecfdf5',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    itemPhotoEmoji: { fontSize: 36 },
+
+    // Cart badge on photo
+    cartBadgeOverlay: {
+        position: 'absolute',
+        top: 8,
+        right: 8,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: GREEN2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 2,
+        borderColor: WHITE,
+    },
+    cartBadgeOverlayText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: WHITE,
+    },
+
+    // Item info
+    itemInfo: {
+        paddingHorizontal: 10,
+        paddingTop: 10,
+        paddingBottom: 6,
+        gap: 3,
+    },
+    itemName: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: TEXT1,
+        lineHeight: 18,
+    },
+    itemPrice: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: GREEN,
+        letterSpacing: -0.2,
+    },
+
+    // Action
+    itemAction: {
+        paddingHorizontal: 10,
+        paddingBottom: 10,
+    },
     addBtn: {
-        backgroundColor: '#057a55', borderRadius: 8,
-        paddingVertical: 8, alignItems: 'center',
+        backgroundColor: GREEN,
+        borderRadius: 10,
+        paddingVertical: 9,
+        alignItems: 'center',
     },
-    addBtnText: { color: '#fff', fontWeight: '600', fontSize: 13 },
+    addBtnText: { color: WHITE, fontWeight: '800', fontSize: 13, letterSpacing: 0.2 },
     qtyControl: {
-        flexDirection: 'row', alignItems: 'center',
+        flexDirection: 'row',
+        alignItems: 'center',
         justifyContent: 'space-between',
-        backgroundColor: '#f0faf5', borderRadius: 8, paddingHorizontal: 4,
+        paddingHorizontal: 4,
+        paddingVertical: 4,
+        backgroundColor: GREEN3,
+        borderRadius: 10,
     },
-    qtyBtn: { padding: 8 },
-    qtyBtnText: { fontSize: 18, fontWeight: '700', color: '#057a55' },
-    qtyNum: { fontSize: 15, fontWeight: '700', color: '#1a1a1a', minWidth: 24, textAlign: 'center' },
-    empty: { alignItems: 'center', marginTop: 60 },
-    emptyText: { color: '#aaa', fontSize: 14 },
+    qtyNum: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: TEXT1,
+        minWidth: 24,
+        textAlign: 'center',
+    },
+
+    // Empty
+    empty: { alignItems: 'center', marginTop: 80, gap: 8, paddingHorizontal: 32 },
+    emptyEmoji: { fontSize: 52, marginBottom: 4 },
+    emptyTitle: { fontSize: 17, fontWeight: '800', color: TEXT1 },
+    emptyText: { color: TEXT3, fontSize: 13, textAlign: 'center', lineHeight: 20 },
+
+    // Cart bar
     cartBar: {
-        position: 'absolute', bottom: 16, left: 16, right: 16,
-        backgroundColor: '#057a55', borderRadius: 14,
-        flexDirection: 'row', alignItems: 'center',
-        padding: 14, gap: 10, elevation: 6,
+        position: 'absolute',
+        bottom: 20,
+        left: 16,
+        right: 16,
+        borderRadius: 16,
+        overflow: 'hidden',
+        shadowColor: GREEN,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.4,
+        shadowRadius: 16,
+        elevation: 12,
     },
-    cartBadge: {
-        backgroundColor: '#fff', borderRadius: 20,
-        width: 26, height: 26,
-        alignItems: 'center', justifyContent: 'center',
+    cartBarInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: GREEN,
+        paddingVertical: 15,
+        paddingHorizontal: 18,
+        gap: 12,
     },
-    cartBadgeText: { fontSize: 13, fontWeight: '700', color: '#057a55' },
-    cartBarText: { flex: 1, color: '#fff', fontWeight: '600', fontSize: 15 },
-    cartBarTotal: { color: '#fff', fontWeight: '700', fontSize: 15 },
+    cartCountBadge: {
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: 'rgba(255,255,255,0.18)',
+        borderWidth: 1.5,
+        borderColor: 'rgba(255,255,255,0.4)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    cartCountText: { fontSize: 13, fontWeight: '800', color: WHITE },
+    cartBarLabel: { flex: 1, color: WHITE, fontWeight: '700', fontSize: 15 },
+    cartBarTotal: { color: WHITE, fontWeight: '800', fontSize: 15 },
+    cartArrow: { color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: '700' },
 });

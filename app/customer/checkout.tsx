@@ -104,7 +104,7 @@ export default function Checkout() {
                 {paymentMethod === 'gcash' && (
                     <View style={styles.gcashReminder}>
                         <Text style={styles.gcashReminderText}>
-                            💚 Don't forget to show your GCash receipt to the cashier.
+                            Don't forget to show your GCash receipt to the cashier.
                         </Text>
                     </View>
                 )}
