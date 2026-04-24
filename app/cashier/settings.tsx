@@ -1,12 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    Image,
     ScrollView,
     StyleSheet,
-    Text, TextInput, TouchableOpacity,
+    Text,
+    TextInput,
+    TouchableOpacity,
     View,
 } from 'react-native';
 import { getSetting, setSetting } from '../../db/database';
@@ -14,6 +18,7 @@ import { getSetting, setSetting } from '../../db/database';
 export default function Settings() {
     const [restaurantName, setRestaurantName] = useState('');
     const [gcashNumber, setGcashNumber] = useState('');
+    const [gcashQr, setGcashQr] = useState<string | null>(null);
     const [cashierIp, setCashierIp] = useState('');
     const [currentPin, setCurrentPin] = useState('');
     const [newPin, setNewPin] = useState('');
@@ -24,9 +29,36 @@ export default function Settings() {
     useEffect(() => {
         setRestaurantName(getSetting('restaurant_name') ?? '');
         setGcashNumber(getSetting('gcash_number') ?? '');
+        setGcashQr(getSetting('gcash_qr') ?? null);
         setCashierIp(getSetting('cashier_ip') ?? '');
         setLoading(false);
     }, []);
+
+    const handlePickQr = async () => {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+            Alert.alert('Permission Required', 'Please allow photo library access to upload a QR code.');
+            return;
+        }
+        const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            allowsEditing: true,
+            aspect: [1, 1],
+            quality: 0.8,
+            base64: true,
+        });
+        if (!result.canceled && result.assets[0]) {
+            const uri = result.assets[0].uri;
+            setGcashQr(uri);
+        }
+    };
+
+    const handleRemoveQr = () => {
+        Alert.alert('Remove QR', 'Remove the GCash QR code?', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Remove', style: 'destructive', onPress: () => setGcashQr(null) },
+        ]);
+    };
 
     const handleSave = () => {
         if (!restaurantName.trim()) {
@@ -36,6 +68,7 @@ export default function Settings() {
         setSaving(true);
         setSetting('restaurant_name', restaurantName.trim());
         setSetting('gcash_number', gcashNumber.trim());
+        setSetting('gcash_qr', gcashQr ?? '');
         setSetting('cashier_ip', cashierIp.trim());
         setSaving(false);
         Alert.alert('Saved', 'Settings updated successfully.');
@@ -101,6 +134,7 @@ export default function Settings() {
             {/* Payment */}
             <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Payment</Text>
+
                 <Text style={styles.label}>GCash Number</Text>
                 <TextInput
                     style={styles.input}
@@ -110,6 +144,39 @@ export default function Settings() {
                     placeholderTextColor="#aaa"
                     keyboardType="phone-pad"
                 />
+
+                <Text style={[styles.label, { marginTop: 8 }]}>GCash QR Code</Text>
+                <Text style={styles.hint}>
+                    This QR will be shown to customers when they choose GCash payment.
+                </Text>
+
+                {gcashQr ? (
+                    <View style={styles.qrPreviewContainer}>
+                        <Image
+                            source={{ uri: gcashQr }}
+                            style={styles.qrPreview}
+                            resizeMode="contain"
+                        />
+                        <View style={styles.qrActions}>
+                            <TouchableOpacity style={styles.qrReplaceBtn} onPress={handlePickQr}>
+                                <Text style={styles.qrReplaceBtnText}>Replace QR</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.qrRemoveBtn} onPress={handleRemoveQr}>
+                                <Text style={styles.qrRemoveBtnText}>Remove</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                ) : (
+                    <TouchableOpacity style={styles.qrUploadBtn} onPress={handlePickQr}>
+                        <Text style={styles.qrUploadIcon}><Image
+                            source={require('../../assets/icons/image-.png')}
+                            style={{ width: 32, height: 32 }}
+                            resizeMode="contain"
+                        /></Text>
+                        <Text style={styles.qrUploadTitle}>Upload QR Code</Text>
+                        <Text style={styles.qrUploadHint}>Tap to choose from your photo library</Text>
+                    </TouchableOpacity>
+                )}
             </View>
 
             {/* Network */}
@@ -209,6 +276,51 @@ const styles = StyleSheet.create({
         borderRadius: 8, padding: 12,
         fontSize: 15, color: '#1a1a1a', backgroundColor: '#fafafa',
     },
+
+    // ── QR Upload ─────────────────────────────────
+    qrUploadBtn: {
+        borderWidth: 2,
+        borderColor: '#d1d5db',
+        borderStyle: 'dashed',
+        borderRadius: 14,
+        paddingVertical: 28,
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: '#fafafa',
+        marginTop: 4,
+    },
+    qrUploadIcon: { fontSize: 30, marginBottom: 2 },
+    qrUploadTitle: { fontSize: 14, fontWeight: '700', color: '#374151' },
+    qrUploadHint: { fontSize: 12, color: '#9ca3af' },
+
+    qrPreviewContainer: {
+        alignItems: 'center',
+        gap: 12,
+        marginTop: 4,
+    },
+    qrPreview: {
+        width: 180,
+        height: 180,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#e5e7eb',
+        backgroundColor: '#f9fafb',
+    },
+    qrActions: { flexDirection: 'row', gap: 10 },
+    qrReplaceBtn: {
+        paddingHorizontal: 18, paddingVertical: 9,
+        borderRadius: 9, backgroundColor: '#eff6ff',
+        borderWidth: 1, borderColor: '#bfdbfe',
+    },
+    qrReplaceBtnText: { fontSize: 13, fontWeight: '700', color: '#1a56db' },
+    qrRemoveBtn: {
+        paddingHorizontal: 18, paddingVertical: 9,
+        borderRadius: 9, backgroundColor: '#fef2f2',
+        borderWidth: 1, borderColor: '#fecaca',
+    },
+    qrRemoveBtnText: { fontSize: 13, fontWeight: '700', color: '#dc2626' },
+
+    // ── Buttons ───────────────────────────────────
     saveButton: {
         backgroundColor: '#1a56db', borderRadius: 12,
         padding: 16, alignItems: 'center', marginBottom: 16,

@@ -21,11 +21,11 @@ import { useAppStore } from '../../store/appStore';
 import { Category, MenuItem } from '../../types';
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
-const GREEN = '#065f46';  // deep forest green (header & CTAs)
-const GREEN2 = '#059669';  // mid green (accents)
-const GREEN3 = '#d1fae5';  // light green tint (qty control bg)
+const GREEN = '#065f46';
+const GREEN2 = '#059669';
+const GREEN3 = '#d1fae5';
 const WHITE = '#ffffff';
-const CREAM = '#f8f7f3';  // warm off-white page bg
+const CREAM = '#f8f7f3';
 const CARD = '#ffffff';
 const BORDER = '#e8e8e4';
 const TEXT1 = '#141412';
@@ -241,7 +241,7 @@ export default function CustomerMenu() {
                     </View>
                     <View style={[S.orderTypePill, isTakeout && S.orderTypePillAlt]}>
                         <Text style={S.orderTypePillText}>
-                            {isTakeout ? '🛍  Take Out' : '🍴  Dine In'}
+                            {isTakeout ? 'Take Out' : 'Dine In'}
                         </Text>
                     </View>
                 </View>
@@ -314,7 +314,11 @@ export default function CustomerMenu() {
                 showsVerticalScrollIndicator={false}
                 ListEmptyComponent={
                     <View style={S.empty}>
-                        <Text style={S.emptyEmoji}>🍽️</Text>
+                        <Text style={S.emptyEmoji}><Image
+                            source={require('../../assets/icons/nothing.png')}
+                            style={{ width: 45, height: 45 }}
+                            resizeMode="contain"
+                        /></Text>
                         <Text style={S.emptyTitle}>Nothing here yet</Text>
                         <Text style={S.emptyText}>
                             {search

@@ -5,12 +5,13 @@ import { format, subDays } from 'date-fns';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Animated,
+    Image,
     ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
     View,
-    useWindowDimensions
+    useWindowDimensions,
 } from 'react-native';
 import {
     getDailySummary,
@@ -360,7 +361,19 @@ function PaymentsCard({
                                 ]}
                             >
                                 <Text style={styles.paymentIconEmoji}>
-                                    {isGcash ? '💚' : '💵'}
+                                    {isGcash ? (
+                                        <Text style={styles.paymentIconEmoji}><Image
+                                            source={require('../../assets/icons/gcash.png')}
+                                            style={{ width: 32, height: 32 }}
+                                            resizeMode="contain"
+                                        /></Text>
+                                    ) : (
+                                        <Image
+                                            source={require('../../assets/icons/money.png')}
+                                            style={{ width: 32, height: 32 }}
+                                            resizeMode="contain"
+                                        />
+                                    )}
                                 </Text>
                             </View>
                             <View style={styles.paymentInfo}>

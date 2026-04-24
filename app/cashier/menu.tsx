@@ -300,7 +300,11 @@ export default function Menu() {
                                     <Image source={{ uri: itemImage }} style={styles.imagePreview} />
                                 ) : (
                                     <View style={styles.imagePlaceholder}>
-                                        <Text style={styles.imagePlaceholderIcon}>📷</Text>
+                                        <Text style={styles.imagePlaceholderIcon}><Image
+                                            source={require('../../assets/icons/image-.png')}
+                                            style={{ width: 35, height: 35 }}
+                                            resizeMode="contain"
+                                        /></Text>
                                         <Text style={styles.imagePlaceholderText}>Tap to add photo</Text>
                                     </View>
                                 )}
