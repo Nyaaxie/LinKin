@@ -2,25 +2,37 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
+    ActivityIndicator,
     Image,
     Modal, Pressable,
     StyleSheet,
     Text, TouchableOpacity,
     View,
 } from 'react-native';
-import { getSetting, initDatabase } from '../db/database';
+import { getSetting } from '../db/supabase';
 import { useAppStore } from '../store/appStore';
 
 export default function Home() {
-    const [restaurantName, setRestaurantName] = useState('My Restaurant');
     const [pinModalVisible, setPinModalVisible] = useState(false);
     const [pin, setPin] = useState('');
     const [pinError, setPinError] = useState(false);
     const { setOrderType } = useAppStore();
+    const [restaurantName, setRestaurantName] = useState<string | null>(null);
+    const [ready, setReady] = useState(false);
 
     useEffect(() => {
-        initDatabase();
-        setRestaurantName(getSetting('restaurant_name') ?? 'My Restaurant');
+        const init = async () => {
+            const done = await AsyncStorage.getItem('onboarding_done');
+            if (!done) {
+                router.replace('/onboarding');
+                return;
+            }
+
+            const name = await getSetting('restaurant_name');
+            setRestaurantName(name ?? 'My Restaurant');
+            setReady(true);
+        };
+        init();
     }, []);
 
     const handleOrderType = (type: 'dine_in' | 'takeout') => {
@@ -31,13 +43,12 @@ export default function Home() {
         });
     };
 
-    const handlePinInput = (digit: string) => {
+    const handlePinInput = async (digit: string) => {
         const newPin = pin + digit;
         setPin(newPin);
         setPinError(false);
-
         if (newPin.length === 4) {
-            const savedPin = getSetting('cashier_pin') ?? '1234';
+            const savedPin = await getSetting('cashier_pin') ?? '1234';
             if (newPin === savedPin) {
                 setPinModalVisible(false);
                 setPin('');
@@ -54,6 +65,14 @@ export default function Home() {
         setPin((p) => p.slice(0, -1));
         setPinError(false);
     };
+
+    if (!ready) {
+        return (
+            <View style={styles.container}>
+                <ActivityIndicator size="large" color="#1a56db" />
+            </View>
+        );
+    }
 
     return (
         <View style={styles.container}>
@@ -96,7 +115,6 @@ export default function Home() {
                     <Text style={styles.cardTitle}>TAKE OUT</Text>
                     <Text style={styles.cardDesc}>Pack and bring home</Text>
                 </TouchableOpacity>
-
             </View>
 
             <Text style={styles.tapHint}>Tap a card to start ordering</Text>
@@ -111,7 +129,6 @@ export default function Home() {
                         <Text style={styles.pinTitle}>Cashier Login</Text>
                         <Text style={styles.pinSubtitle}>Enter your 4-digit PIN</Text>
 
-                        {/* PIN dots */}
                         <View style={styles.pinDots}>
                             {[0, 1, 2, 3].map((i) => (
                                 <View
@@ -129,7 +146,6 @@ export default function Home() {
                             <Text style={styles.pinErrorText}>Incorrect PIN. Try again.</Text>
                         )}
 
-                        {/* Number pad */}
                         <View style={styles.numPad}>
                             {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((key, index) => (
                                 <TouchableOpacity
@@ -165,44 +181,29 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-
     container: {
         flex: 1, backgroundColor: '#f5f5f5',
         alignItems: 'center', justifyContent: 'center', padding: 24,
     },
-
     cardImage: {
-        width: 80,
-        height: 80,
-        marginBottom: 10,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.2,
-        shadowRadius: 10,
+        width: 80, height: 80, marginBottom: 10,
+        shadowColor: "#000", shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.2, shadowRadius: 10,
     },
     secretBtn: {
         position: 'absolute', top: 40, right: 0,
         width: 70, height: 70,
     },
     branding: { alignItems: 'center', marginBottom: 48, gap: 10 },
-    restaurantName: {
-        fontSize: 36, fontWeight: '800',
-        color: '#1a1a1a', textAlign: 'center',
-    },
+    restaurantName: { fontSize: 36, fontWeight: '800', color: '#1a1a1a', textAlign: 'center' },
     welcome: { fontSize: 16, color: '#666', textAlign: 'center' },
     cardRow: { flexDirection: 'row', gap: 16, width: '100%' },
-    card: {
-        flex: 1, borderRadius: 20, padding: 28,
-        alignItems: 'center', gap: 10,
-    },
+    card: { flex: 1, borderRadius: 20, padding: 28, alignItems: 'center', gap: 10 },
     dineInCard: { backgroundColor: '#1a56db' },
     takeoutCard: { backgroundColor: '#057a55' },
     cardEmoji: { fontSize: 52 },
     cardTitle: { fontSize: 22, fontWeight: '800', color: '#fff' },
-    cardDesc: {
-        fontSize: 13, color: 'rgba(255,255,255,0.8)',
-        textAlign: 'center',
-    },
+    cardDesc: { fontSize: 13, color: 'rgba(255,255,255,0.8)', textAlign: 'center' },
     tapHint: { fontSize: 13, color: '#bbb', marginTop: 24 },
     modalOverlay: {
         flex: 1, backgroundColor: 'rgba(0,0,0,0.5)',
@@ -217,21 +218,18 @@ const styles = StyleSheet.create({
     pinDots: { flexDirection: 'row', gap: 16, marginVertical: 8 },
     pinDot: {
         width: 16, height: 16, borderRadius: 8,
-        borderWidth: 2, borderColor: '#ddd',
-        backgroundColor: 'transparent',
+        borderWidth: 2, borderColor: '#ddd', backgroundColor: 'transparent',
     },
     pinDotFilled: { backgroundColor: '#1a56db', borderColor: '#1a56db' },
     pinDotError: { backgroundColor: '#e02424', borderColor: '#e02424' },
     pinErrorText: { fontSize: 13, color: '#e02424' },
     numPad: {
         flexDirection: 'row', flexWrap: 'wrap',
-        width: 240, gap: 12,
-        justifyContent: 'center', marginTop: 8,
+        width: 240, gap: 12, justifyContent: 'center', marginTop: 8,
     },
     numKey: {
         width: 64, height: 64, borderRadius: 32,
-        backgroundColor: '#f0f0f0',
-        alignItems: 'center', justifyContent: 'center',
+        backgroundColor: '#f0f0f0', alignItems: 'center', justifyContent: 'center',
     },
     numKeyEmpty: { backgroundColor: 'transparent' },
     numKeyText: { fontSize: 22, fontWeight: '600', color: '#1a1a1a' },

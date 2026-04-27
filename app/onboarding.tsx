@@ -13,7 +13,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { setSetting } from '../db/database';
+import { setSetting } from '../db/supabase';
 
 const { width } = Dimensions.get('window');
 
@@ -91,17 +91,11 @@ export default function Onboarding() {
         setStep('name');
     };
 
-    const handleSaveName = () => {
-        if (!restaurantName.trim()) {
-            setNameError('Please enter your branding name.');
-            return;
-        }
-        if (restaurantName.trim().length < 2) {
-            setNameError('Name must be at least 2 characters.');
-            return;
-        }
+    const handleSaveName = async () => {
+        if (!restaurantName.trim()) { setNameError('Please enter your branding name.'); return; }
+        if (restaurantName.trim().length < 2) { setNameError('Name must be at least 2 characters.'); return; }
         setNameError('');
-        setSetting('restaurant_name', restaurantName.trim());
+        await setSetting('restaurant_name', restaurantName.trim());
         setStep('tour');
         setTourIndex(0);
     };

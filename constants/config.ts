@@ -1,10 +1,6 @@
-// constants/config.ts
-
-export const SERVER_PORT = 8080;
-export const WS_PORT = 8081;
-
-// Customer device uses this to find the cashier
-// Cashier device should have a static IP on your router
-export const CASHIER_IP = '192.168.1.100'; // ← change this to your cashier device's local IP
+export const SUPABASE_URL = 'https://pvdmcxufkcwuurkdyvsh.supabase.co';  // ← from Supabase dashboard
+export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB2ZG1jeHVma2N3dXVya2R5dnNoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzcyMDYwNzgsImV4cCI6MjA5Mjc4MjA3OH0.J7YE47DbnvyAs0W6dasH48scchuS4OtL-8Y-Oay7SsQ';           // ← from Supabase dashboard
 
 export const DB_NAME = 'restaurant_pos.db';
+export const SERVER_PORT = 8080;
+export const WS_PORT = 8081;

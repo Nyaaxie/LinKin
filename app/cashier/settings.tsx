@@ -13,7 +13,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { getSetting, setSetting } from '../../db/database';
+import { getSetting, setSetting } from '../../db/supabase';
 
 export default function Settings() {
     const [restaurantName, setRestaurantName] = useState('');
@@ -27,11 +27,14 @@ export default function Settings() {
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
-        setRestaurantName(getSetting('restaurant_name') ?? '');
-        setGcashNumber(getSetting('gcash_number') ?? '');
-        setGcashQr(getSetting('gcash_qr') ?? null);
-        setCashierIp(getSetting('cashier_ip') ?? '');
-        setLoading(false);
+        const load = async () => {
+            setRestaurantName(await getSetting('restaurant_name') ?? '');
+            setGcashNumber(await getSetting('gcash_number') ?? '');
+            setGcashQr(await getSetting('gcash_qr') ?? null);
+            setCashierIp(await getSetting('cashier_ip') ?? '');
+            setLoading(false);
+        };
+        load();
     }, []);
 
     const handlePickQr = async () => {
@@ -60,38 +63,26 @@ export default function Settings() {
         ]);
     };
 
-    const handleSave = () => {
-        if (!restaurantName.trim()) {
-            Alert.alert('Error', 'Restaurant name is required.');
-            return;
-        }
+    const handleSave = async () => {
+        if (!restaurantName.trim()) { Alert.alert('Error', 'Restaurant name is required.'); return; }
         setSaving(true);
-        setSetting('restaurant_name', restaurantName.trim());
-        setSetting('gcash_number', gcashNumber.trim());
-        setSetting('gcash_qr', gcashQr ?? '');
-        setSetting('cashier_ip', cashierIp.trim());
+        await setSetting('restaurant_name', restaurantName.trim());
+        await setSetting('gcash_number', gcashNumber.trim());
+        await setSetting('gcash_qr', gcashQr ?? '');
+        await setSetting('cashier_ip', cashierIp.trim());
         setSaving(false);
         Alert.alert('Saved', 'Settings updated successfully.');
     };
 
-    const handleChangePin = () => {
-        const savedPin = getSetting('cashier_pin') ?? '1234';
-        if (currentPin !== savedPin) {
-            Alert.alert('Error', 'Current PIN is incorrect.');
-            return;
-        }
-        if (newPin.length !== 4 || !/^\d{4}$/.test(newPin)) {
-            Alert.alert('Error', 'New PIN must be exactly 4 digits.');
-            return;
-        }
-        if (newPin !== confirmPin) {
-            Alert.alert('Error', 'PINs do not match.');
-            return;
-        }
-        setSetting('cashier_pin', newPin);
+    const handleChangePin = async () => {
+        const savedPin = await getSetting('cashier_pin') ?? '1234';
+        if (currentPin !== savedPin) { Alert.alert('Error', 'Current PIN is incorrect.'); return; }
+        if (newPin.length !== 4 || !/^\d{4}$/.test(newPin)) { Alert.alert('Error', 'New PIN must be exactly 4 digits.'); return; }
+        if (newPin !== confirmPin) { Alert.alert('Error', 'PINs do not match.'); return; }
+        await setSetting('cashier_pin', newPin);
         setCurrentPin(''); setNewPin(''); setConfirmPin('');
         Alert.alert('Success', 'PIN changed successfully.');
-    };
+    };;
 
     const handleLogout = () => {
         Alert.alert('Exit', 'Return to customer screen?', [

@@ -13,12 +13,7 @@ import {
     View,
     useWindowDimensions,
 } from 'react-native';
-import {
-    getDailySummary,
-    getPaymentBreakdown,
-    getTopItems,
-    getWeeklySales,
-} from '../../db/database';
+import { getDailySummary, getPaymentBreakdown, getTopItems, getWeeklySales } from '../../db/supabase';
 
 type DaySummary = { total_sales: number; total_orders: number; average_order: number };
 type TopItem = { name: string; quantity: number; revenue: number };
@@ -160,11 +155,11 @@ export default function Analytics() {
         }, [selectedDate])
     );
 
-    const loadData = (date: string) => {
-        setSummary(getDailySummary(date));
-        setTopItems(getTopItems(date));
-        setWeeklySales(getWeeklySales());
-        setPayments(getPaymentBreakdown(date));
+    const loadData = async (date: string) => {
+        setSummary(await getDailySummary(date));
+        setTopItems(await getTopItems(date));
+        setWeeklySales(await getWeeklySales());
+        setPayments(await getPaymentBreakdown(date));
     };
 
     const last7Days = Array.from({ length: 7 }, (_, i) => {

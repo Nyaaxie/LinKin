@@ -3,7 +3,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import {
-    Alert,
     FlatList,
     Image,
     Modal,
@@ -16,12 +15,26 @@ import {
     View,
     useWindowDimensions,
 } from 'react-native';
-import {
-    addCategory, addMenuItem, deleteCategory, deleteMenuItem,
-    getCategories, getMenuItems, toggleMenuItemAvailability,
-    updateCategory, updateMenuItem,
-} from '../../db/database';
+import { addCategory, addMenuItem, deleteCategory, deleteMenuItem, getCategories, getMenuItems, toggleMenuItemAvailability, updateCategory, updateMenuItem } from '../../db/supabase';
 import { Category, MenuItem } from '../../types';
+import { deleteImage, saveImagePermanently } from '../../utils/imageStorage';
+
+type ErrorModalState = { visible: boolean; message: string };
+type ConfirmModalState = {
+    visible: boolean;
+    title: string;
+    body: string;
+    confirmLabel: string;
+    confirmColor: string;
+    onConfirm: () => void;
+};
+
+const EMPTY_ERROR: ErrorModalState = { visible: false, message: '' };
+const EMPTY_CONFIRM: ConfirmModalState = {
+    visible: false, title: '', body: '',
+    confirmLabel: 'Confirm', confirmColor: '#e11d48',
+    onConfirm: () => { },
+};
 
 export default function Menu() {
     const { width, height } = useWindowDimensions();
@@ -43,70 +56,106 @@ export default function Menu() {
     const [itemPrice, setItemPrice] = useState('');
     const [itemImage, setItemImage] = useState<string | null>(null);
 
+    const [errorModal, setErrorModal] = useState<ErrorModalState>(EMPTY_ERROR);
+    const [confirmModal, setConfirmModal] = useState<ConfirmModalState>(EMPTY_CONFIRM);
+    const [imageSourceModal, setImageSourceModal] = useState(false);
+
+    const showError = (message: string) => setErrorModal({ visible: true, message });
+    const showConfirm = (opts: Omit<ConfirmModalState, 'visible'>) =>
+        setConfirmModal({ visible: true, ...opts });
+
     useEffect(() => { loadCategories(); }, []);
     useEffect(() => { if (selectedCategory) loadItems(selectedCategory.id); }, [selectedCategory]);
 
-    const loadCategories = () => {
-        const cats = getCategories();
+    const loadCategories = async () => {
+        const cats = await getCategories();
         setCategories(cats);
         if (cats.length > 0 && !selectedCategory) setSelectedCategory(cats[0]);
     };
 
-    const loadItems = (id: string) => setItems(getMenuItems(id));
+    const loadItems = async (id: string) => setItems(await getMenuItems(id));
 
-    // ─── Image ────────────────────────────────────────
+    // ─── Image handling ───────────────────────────────────────
 
-    const handleImagePick = () => {
-        Alert.alert('Add Image', 'Choose a source', [
-            { text: 'Camera', onPress: takePhoto },
-            { text: 'Photo Library', onPress: pickImage },
-            { text: 'Remove Image', style: 'destructive', onPress: () => setItemImage(null) },
-            { text: 'Cancel', style: 'cancel' },
-        ]);
-    };
+    const handleImagePick = () => setImageSourceModal(true);
 
     const pickImage = async () => {
+        setImageSourceModal(false);
         const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!granted) return Alert.alert('Permission needed', 'Allow access to photo library.');
+        if (!granted) {
+            showError('Please allow access to your photo library in Settings.');
+            return;
+        }
         const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
             allowsEditing: true, aspect: [1, 1], quality: 0.7,
         });
-        if (!result.canceled) setItemImage(result.assets[0].uri);
+        if (!result.canceled) {
+            try {
+                const permanentUri = await saveImagePermanently(result.assets[0].uri);
+                setItemImage(permanentUri);
+            } catch {
+                showError('Failed to save image. Please try again.');
+            }
+        }
     };
 
     const takePhoto = async () => {
+        setImageSourceModal(false);
         const { granted } = await ImagePicker.requestCameraPermissionsAsync();
-        if (!granted) return Alert.alert('Permission needed', 'Allow access to camera.');
+        if (!granted) {
+            showError('Please allow camera access in Settings.');
+            return;
+        }
         const result = await ImagePicker.launchCameraAsync({
             allowsEditing: true, aspect: [1, 1], quality: 0.7,
         });
-        if (!result.canceled) setItemImage(result.assets[0].uri);
+        if (!result.canceled) {
+            try {
+                const permanentUri = await saveImagePermanently(result.assets[0].uri);
+                setItemImage(permanentUri);
+            } catch {
+                showError('Failed to save image. Please try again.');
+            }
+        }
     };
 
-    // ─── Category ─────────────────────────────────────
+    const handleRemoveImage = () => {
+        // Delete old permanent image file when removing
+        if (itemImage) deleteImage(itemImage);
+        setItemImage(null);
+        setImageSourceModal(false);
+    };
+
+    // ─── Category actions ─────────────────────────────────────
 
     const openAddCategory = () => { setEditingCat(null); setCatName(''); setCatModalVisible(true); };
     const openEditCategory = (cat: Category) => { setEditingCat(cat); setCatName(cat.name); setCatModalVisible(true); };
 
-    const handleSaveCategory = () => {
-        if (!catName.trim()) return Alert.alert('Error', 'Category name is required.');
-        editingCat ? updateCategory(editingCat.id, catName.trim()) : addCategory(catName.trim());
+    const handleSaveCategory = async () => {
+        if (!catName.trim()) { showError('Category name is required.'); return; }
+        editingCat ? await updateCategory(editingCat.id, catName.trim()) : await addCategory(catName.trim());
         setCatModalVisible(false);
         loadCategories();
     };
 
     const handleDeleteCategory = (cat: Category) => {
-        Alert.alert('Delete Category', `Delete "${cat.name}" and all its items?`, [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Delete', style: 'destructive',
-                onPress: () => { deleteCategory(cat.id); setSelectedCategory(null); loadCategories(); },
+        showConfirm({
+            title: 'Delete Category',
+            body: `"${cat.name}" and all its items will be permanently removed.`,
+            confirmLabel: 'Delete',
+            confirmColor: '#e11d48',
+            onConfirm: async () => {
+                const categoryItems = await getMenuItems(cat.id);
+                categoryItems.forEach((item) => { if (item.image_path) deleteImage(item.image_path); });
+                await deleteCategory(cat.id);
+                setSelectedCategory(null);
+                loadCategories();
             },
-        ]);
+        });
     };
 
-    // ─── Items ────────────────────────────────────────
+    // ─── Item actions ─────────────────────────────────────────
 
     const openAddItem = () => {
         setEditingItem(null); setItemName(''); setItemPrice(''); setItemImage(null);
@@ -119,30 +168,40 @@ export default function Menu() {
         setItemModalVisible(true);
     };
 
-    const handleSaveItem = () => {
-        if (!itemName.trim()) return Alert.alert('Error', 'Item name is required.');
-        if (!itemPrice || isNaN(Number(itemPrice))) return Alert.alert('Error', 'Valid price is required.');
+    const handleSaveItem = async () => {
+        if (!itemName.trim()) { showError('Item name is required.'); return; }
+        if (!itemPrice || isNaN(Number(itemPrice))) { showError('A valid price is required.'); return; }
         if (!selectedCategory) return;
         if (editingItem) {
-            updateMenuItem({ ...editingItem, name: itemName.trim(), price: parseFloat(itemPrice), image_path: itemImage ?? undefined });
+            if (editingItem.image_path && editingItem.image_path !== itemImage) deleteImage(editingItem.image_path);
+            await updateMenuItem({ ...editingItem, name: itemName.trim(), price: parseFloat(itemPrice), image_path: itemImage ?? undefined });
         } else {
-            addMenuItem({ category_id: selectedCategory.id, name: itemName.trim(), price: parseFloat(itemPrice), image_path: itemImage ?? undefined, is_available: true });
+            await addMenuItem({ category_id: selectedCategory.id, name: itemName.trim(), price: parseFloat(itemPrice), image_path: itemImage ?? undefined, is_available: true });
         }
         setItemModalVisible(false);
         loadItems(selectedCategory.id);
     };
 
     const handleDeleteItem = (item: MenuItem) => {
-        Alert.alert('Delete Item', `Delete "${item.name}"?`, [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => { deleteMenuItem(item.id); loadItems(selectedCategory!.id); } },
-        ]);
+        showConfirm({
+            title: 'Delete Item',
+            body: `"${item.name}" will be permanently removed from the menu.`,
+            confirmLabel: 'Delete',
+            confirmColor: '#e11d48',
+            onConfirm: async () => {
+                if (item.image_path) deleteImage(item.image_path);
+                await deleteMenuItem(item.id);
+                loadItems(selectedCategory!.id);
+            },
+        });
     };
 
-    const handleToggle = (item: MenuItem) => {
-        toggleMenuItemAvailability(item.id, item.is_available);
+    const handleToggle = async (item: MenuItem) => {
+        await toggleMenuItemAvailability(item.id, item.is_available);
         loadItems(selectedCategory!.id);
     };
+
+    // ─── Render ───────────────────────────────────────────────
 
     const renderItem = ({ item }: { item: MenuItem }) => (
         <View style={styles.itemCard}>
@@ -151,7 +210,7 @@ export default function Menu() {
             ) : (
                 <View style={styles.itemImagePlaceholder}>
                     <Image
-                        style={{ width: 40, height: 40, opacity: 0.5 }}
+                        style={{ width: 40, height: 40, opacity: 0.4 }}
                         source={require('../../assets/icons/image-.png')}
                     />
                 </View>
@@ -178,7 +237,7 @@ export default function Menu() {
                         <Text style={styles.editBtnText}>Edit</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={styles.deleteBtn} onPress={() => handleDeleteItem(item)}>
-                        <Text style={styles.deleteBtnText}>Del</Text>
+                        <Text style={styles.deleteBtnText}>Delete</Text>
                     </TouchableOpacity>
                 </View>
             </View>
@@ -221,7 +280,7 @@ export default function Menu() {
                 )}
             </ScrollView>
 
-            {/* Items */}
+            {/* Items list */}
             <FlatList
                 key={numColumns}
                 data={items}
@@ -253,11 +312,11 @@ export default function Menu() {
                 renderItem={renderItem}
             />
 
-            {/* Category Modal */}
+            {/* ── Category Modal ── */}
             <Modal visible={catModalVisible} transparent animationType="fade">
                 <View style={styles.overlay}>
-                    <View style={styles.modalCard}>
-                        <Text style={styles.modalTitle}>
+                    <View style={styles.sheet}>
+                        <Text style={styles.sheetTitle}>
                             {editingCat ? 'Edit Category' : 'New Category'}
                         </Text>
                         <TextInput
@@ -265,46 +324,49 @@ export default function Menu() {
                             value={catName}
                             onChangeText={setCatName}
                             placeholder="Category name"
-                            placeholderTextColor="#bbb"
+                            placeholderTextColor="#c7c7c7"
                             autoFocus
                         />
-                        <View style={styles.modalBtns}>
+                        <View style={styles.sheetDivider} />
+                        <View style={styles.sheetActions}>
                             {editingCat && (
-                                <TouchableOpacity style={styles.modalDeleteBtn} onPress={() => { setCatModalVisible(false); handleDeleteCategory(editingCat); }}>
-                                    <Text style={styles.modalDeleteText}>Delete</Text>
+                                <TouchableOpacity
+                                    style={[styles.solidBtn, { backgroundColor: '#e11d48', flex: 1 }]}
+                                    onPress={() => { setCatModalVisible(false); handleDeleteCategory(editingCat); }}
+                                >
+                                    <Text style={styles.solidBtnText}>Delete</Text>
                                 </TouchableOpacity>
                             )}
-                            <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setCatModalVisible(false)}>
-                                <Text style={styles.modalCancelText}>Cancel</Text>
+                            <TouchableOpacity style={styles.ghostBtn} onPress={() => setCatModalVisible(false)}>
+                                <Text style={styles.ghostBtnText}>Cancel</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={styles.modalSaveBtn} onPress={handleSaveCategory}>
-                                <Text style={styles.modalSaveText}>Save</Text>
+                            <TouchableOpacity style={[styles.solidBtn, { backgroundColor: '#1a56db' }]} onPress={handleSaveCategory}>
+                                <Text style={styles.solidBtnText}>Save</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
                 </View>
             </Modal>
 
-            {/* Item Modal */}
+            {/* ── Item Modal ── */}
             <Modal visible={itemModalVisible} transparent animationType="slide">
                 <View style={styles.overlay}>
                     <View style={[styles.itemModalCard, isTablet && { width: 480 }]}>
                         <ScrollView contentContainerStyle={styles.itemModalScroll} showsVerticalScrollIndicator={false}>
-                            <Text style={styles.modalTitle}>
+                            <Text style={styles.sheetTitle}>
                                 {editingItem ? 'Edit Item' : 'New Menu Item'}
                             </Text>
 
-                            {/* Image */}
                             <TouchableOpacity style={styles.imagePicker} onPress={handleImagePick}>
                                 {itemImage ? (
                                     <Image source={{ uri: itemImage }} style={styles.imagePreview} />
                                 ) : (
                                     <View style={styles.imagePlaceholder}>
-                                        <Text style={styles.imagePlaceholderIcon}><Image
+                                        <Image
                                             source={require('../../assets/icons/image-.png')}
-                                            style={{ width: 35, height: 35 }}
+                                            style={{ width: 35, height: 35, opacity: 0.5 }}
                                             resizeMode="contain"
-                                        /></Text>
+                                        />
                                         <Text style={styles.imagePlaceholderText}>Tap to add photo</Text>
                                     </View>
                                 )}
@@ -321,7 +383,7 @@ export default function Menu() {
                                 value={itemName}
                                 onChangeText={setItemName}
                                 placeholder="e.g. Chicken Adobo"
-                                placeholderTextColor="#bbb"
+                                placeholderTextColor="#c7c7c7"
                             />
 
                             <Text style={styles.fieldLabel}>Price (₱)</Text>
@@ -330,19 +392,119 @@ export default function Menu() {
                                 value={itemPrice}
                                 onChangeText={setItemPrice}
                                 placeholder="e.g. 99.00"
-                                placeholderTextColor="#bbb"
+                                placeholderTextColor="#c7c7c7"
                                 keyboardType="decimal-pad"
                             />
 
-                            <View style={styles.modalBtns}>
-                                <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setItemModalVisible(false)}>
-                                    <Text style={styles.modalCancelText}>Cancel</Text>
+                            <View style={styles.sheetDivider} />
+                            <View style={styles.sheetActions}>
+                                {editingItem && (
+                                    <TouchableOpacity
+                                        style={[styles.solidBtn, { backgroundColor: '#e11d48', flex: 1 }]}
+                                        onPress={() => { setItemModalVisible(false); handleDeleteItem(editingItem); }}
+                                    >
+                                        <Text style={styles.solidBtnText}>Delete</Text>
+                                    </TouchableOpacity>
+                                )}
+                                <TouchableOpacity style={styles.ghostBtn} onPress={() => setItemModalVisible(false)}>
+                                    <Text style={styles.ghostBtnText}>Cancel</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity style={styles.modalSaveBtn} onPress={handleSaveItem}>
-                                    <Text style={styles.modalSaveText}>Save Item</Text>
+                                <TouchableOpacity style={[styles.solidBtn, { backgroundColor: '#1a56db' }]} onPress={handleSaveItem}>
+                                    <Text style={styles.solidBtnText}>Save Item</Text>
                                 </TouchableOpacity>
                             </View>
                         </ScrollView>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* ── Image Source Modal ── */}
+            <Modal visible={imageSourceModal} transparent animationType="fade" onRequestClose={() => setImageSourceModal(false)}>
+                <View style={styles.overlay}>
+                    <View style={styles.sheet}>
+                        <View style={[styles.iconCircle, { backgroundColor: '#eff6ff' }]}>
+                            <Text style={{ fontSize: 22 }}>🖼️</Text>
+                        </View>
+                        <Text style={styles.sheetTitle}>Add Photo</Text>
+                        <Text style={styles.sheetBody}>Choose how to add an image for this item.</Text>
+                        <View style={styles.sheetDivider} />
+                        <TouchableOpacity
+                            style={[styles.fullBtn, { backgroundColor: '#1a56db', marginBottom: 8 }]}
+                            onPress={takePhoto}
+                        >
+                            <Text style={styles.solidBtnText}>📷  Take Photo</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.fullBtn, { backgroundColor: '#1a56db', marginBottom: 8 }]}
+                            onPress={pickImage}
+                        >
+                            <Text style={styles.solidBtnText}>🖼  Choose from Library</Text>
+                        </TouchableOpacity>
+                        {itemImage && (
+                            <TouchableOpacity
+                                style={[styles.fullBtn, { backgroundColor: '#e11d48', marginBottom: 8 }]}
+                                onPress={handleRemoveImage}
+                            >
+                                <Text style={styles.solidBtnText}>🗑  Remove Image</Text>
+                            </TouchableOpacity>
+                        )}
+                        <TouchableOpacity
+                            style={[styles.fullBtn, { backgroundColor: '#f3f4f6' }]}
+                            onPress={() => setImageSourceModal(false)}
+                        >
+                            <Text style={styles.ghostBtnText}>Cancel</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* ── Error Modal ── */}
+            <Modal visible={errorModal.visible} transparent animationType="fade" onRequestClose={() => setErrorModal(EMPTY_ERROR)}>
+                <View style={styles.overlay}>
+                    <View style={styles.sheet}>
+                        <View style={[styles.iconCircle, { backgroundColor: '#fff1f2' }]}>
+                            <Text style={[styles.iconGlyph, { color: '#e11d48' }]}>!</Text>
+                        </View>
+                        <Text style={styles.sheetTitle}>Oops</Text>
+                        <Text style={styles.sheetBody}>{errorModal.message}</Text>
+                        <View style={styles.sheetDivider} />
+                        <TouchableOpacity
+                            style={[styles.fullBtn, { backgroundColor: '#e11d48' }]}
+                            onPress={() => setErrorModal(EMPTY_ERROR)}
+                        >
+                            <Text style={styles.solidBtnText}>Got it</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* ── Confirm / Delete Modal ── */}
+            <Modal visible={confirmModal.visible} transparent animationType="fade" onRequestClose={() => setConfirmModal(EMPTY_CONFIRM)}>
+                <View style={styles.overlay}>
+                    <View style={styles.sheet}>
+                        <View style={[styles.iconCircle, { backgroundColor: '#fff1f2' }]}>
+                            <Text style={[styles.iconGlyph, { color: '#e11d48' }]}>🗑</Text>
+                        </View>
+                        <Text style={styles.sheetTitle}>{confirmModal.title}</Text>
+                        <Text style={styles.sheetBody}>{confirmModal.body}</Text>
+                        <View style={styles.sheetDivider} />
+                        <View style={styles.sheetActions}>
+                            <TouchableOpacity
+                                style={styles.ghostBtn}
+                                onPress={() => setConfirmModal(EMPTY_CONFIRM)}
+                            >
+                                <Text style={styles.ghostBtnText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.solidBtn, { backgroundColor: confirmModal.confirmColor }]}
+                                onPress={() => {
+                                    confirmModal.onConfirm();
+                                    setConfirmModal(EMPTY_CONFIRM);
+                                }}
+                            >
+                                <Text style={styles.solidBtnText}>{confirmModal.confirmLabel}</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 </View>
             </Modal>
@@ -354,36 +516,18 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#f8f9fb' },
 
     header: {
-        flexDirection: 'row', alignItems: 'flex-end',
-        justifyContent: 'space-between',
+        flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between',
         paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16,
-        backgroundColor: '#fff',
-        borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
+        backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
     },
-    headerLabel: {
-        fontSize: 11, fontWeight: '700', color: '#1a56db',
-        letterSpacing: 1.5, marginBottom: 2,
-    },
+    headerLabel: { fontSize: 11, fontWeight: '700', color: '#1a56db', letterSpacing: 1.5, marginBottom: 2 },
     headerTitle: { fontSize: 26, fontWeight: '800', color: '#111' },
-    addCatBtn: {
-        backgroundColor: '#1a56db', borderRadius: 10,
-        paddingHorizontal: 16, paddingVertical: 10,
-    },
+    addCatBtn: { backgroundColor: '#1a56db', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10 },
     addCatBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
 
-    catScroll: {
-        backgroundColor: '#fff',
-        borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
-        maxHeight: 56,
-    },
-    catContent: {
-        paddingHorizontal: 16, paddingVertical: 10, gap: 8,
-        alignItems: 'center',
-    },
-    catTab: {
-        paddingHorizontal: 18, paddingVertical: 8,
-        borderRadius: 10, backgroundColor: '#f5f5f5',
-    },
+    catScroll: { backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f0f0f0', maxHeight: 56 },
+    catContent: { paddingHorizontal: 16, paddingVertical: 10, gap: 8, alignItems: 'center' },
+    catTab: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 10, backgroundColor: '#f5f5f5' },
     catTabActive: { backgroundColor: '#1a56db' },
     catTabText: { fontSize: 14, fontWeight: '600', color: '#666' },
     catTabTextActive: { color: '#fff' },
@@ -393,53 +537,36 @@ const styles = StyleSheet.create({
     columnWrapper: { gap: 12 },
 
     itemCard: {
-        flex: 1,
-        backgroundColor: '#fff', borderRadius: 16,
-        overflow: 'hidden',
-        borderWidth: 1, borderColor: '#f0f0f0',
+        flex: 1, backgroundColor: '#fff', borderRadius: 16,
+        overflow: 'hidden', borderWidth: 1, borderColor: '#f0f0f0',
         flexDirection: 'row', alignItems: 'center',
     },
     itemImage: { marginLeft: 20, width: 90, height: 90, borderRadius: 12 },
     itemImagePlaceholder: {
-        marginRight: 12,
-        marginLeft: 20,
-        width: 90,
-        height: 90,
-        backgroundColor: '#f0f4ff',
-        borderWidth: 2,
-        borderColor: '#c7d7f8',
-        borderStyle: 'dashed',
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: 12,
-        overflow: 'hidden',
+        marginRight: 12, marginLeft: 20,
+        width: 90, height: 90,
+        backgroundColor: '#f0f4ff', borderWidth: 2, borderColor: '#c7d7f8',
+        borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center',
+        borderRadius: 12, overflow: 'hidden',
     },
-    itemImageEmoji: { fontSize: 32 },
-    itemBody: {
-        flex: 1, padding: 12,
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-    },
+    itemBody: { flex: 1, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
     itemInfo: { flex: 1, gap: 4 },
     itemName: { fontSize: 15, fontWeight: '700', color: '#111' },
     itemPrice: { fontSize: 14, fontWeight: '800', color: '#1a56db' },
     availBadge: {
-        flexDirection: 'row', alignItems: 'center',
-        gap: 5, alignSelf: 'flex-start',
-        paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20,
+        flexDirection: 'row', alignItems: 'center', gap: 5,
+        alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20,
     },
     availDot: { width: 6, height: 6, borderRadius: 3 },
     availText: { fontSize: 11, fontWeight: '700' },
     itemActions: { alignItems: 'center', gap: 8 },
-    editBtn: {
-        backgroundColor: '#eff6ff', borderRadius: 8,
-        paddingHorizontal: 12, paddingVertical: 7,
-    },
+    editBtn: { backgroundColor: '#eff6ff', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
     editBtnText: { color: '#1d4ed8', fontWeight: '700', fontSize: 12 },
     deleteBtn: {
-        backgroundColor: '#fef2f2', borderRadius: 8,
-        paddingHorizontal: 12, paddingVertical: 7,
+        backgroundColor: '#fff1f2', borderRadius: 8, paddingHorizontal: 12,
+        paddingVertical: 7, borderWidth: 1, borderColor: '#fecdd3',
     },
-    deleteBtnText: { color: '#dc2626', fontWeight: '700', fontSize: 12 },
+    deleteBtnText: { color: '#e11d48', fontWeight: '700', fontSize: 12 },
 
     empty: { alignItems: 'center', paddingTop: 64, gap: 8 },
     emptyEmoji: { fontSize: 48, marginBottom: 4 },
@@ -447,46 +574,56 @@ const styles = StyleSheet.create({
     emptyHint: { fontSize: 13, color: '#aaa', textAlign: 'center', paddingHorizontal: 32 },
 
     addItemBtn: {
-        margin: 4, borderRadius: 14,
-        borderWidth: 2, borderColor: '#1a56db',
-        borderStyle: 'dashed', padding: 16,
-        alignItems: 'center', backgroundColor: '#eff6ff',
+        margin: 4, borderRadius: 14, borderWidth: 2, borderColor: '#1a56db',
+        borderStyle: 'dashed', padding: 16, alignItems: 'center', backgroundColor: '#eff6ff',
     },
     addItemBtnText: { color: '#1a56db', fontWeight: '700', fontSize: 15 },
 
+    // ── Shared modal primitives ──────────────────────────────
     overlay: {
-        flex: 1, backgroundColor: 'rgba(0,0,0,0.5)',
-        alignItems: 'center', justifyContent: 'center',
+        flex: 1, backgroundColor: 'rgba(0,0,0,0.3)',
+        alignItems: 'center', justifyContent: 'center', padding: 24,
     },
-    modalCard: {
+    sheet: {
         backgroundColor: '#fff', borderRadius: 20,
-        padding: 24, width: '88%', gap: 14,
+        paddingTop: 28, paddingBottom: 24, paddingHorizontal: 24,
+        width: '100%', maxWidth: 400, alignItems: 'center',
+        shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 20, elevation: 10,
     },
+    iconCircle: {
+        width: 52, height: 52, borderRadius: 26,
+        alignItems: 'center', justifyContent: 'center', marginBottom: 14,
+    },
+    iconGlyph: { fontSize: 22, fontWeight: '800' },
+    sheetTitle: { fontSize: 16, fontWeight: '700', color: '#111', marginBottom: 6, textAlign: 'center' },
+    sheetBody: { fontSize: 13, color: '#6b7280', textAlign: 'center', lineHeight: 20 },
+    sheetDivider: { height: 1, backgroundColor: '#f3f4f6', width: '100%', marginVertical: 18 },
+    sheetActions: { flexDirection: 'row', gap: 8, width: '100%' },
+
+    ghostBtn: { flex: 1, paddingVertical: 13, borderRadius: 11, backgroundColor: '#f3f4f6', alignItems: 'center' },
+    ghostBtnText: { fontSize: 14, fontWeight: '600', color: '#374151' },
+    solidBtn: { flex: 2, paddingVertical: 13, borderRadius: 11, alignItems: 'center' },
+    solidBtnText: { fontSize: 14, fontWeight: '700', color: '#fff', textAlign: 'center' },
+    fullBtn: { width: '100%', paddingVertical: 13, borderRadius: 11, alignItems: 'center' },
+
+    // ── Item form modal ──────────────────────────────────────
     itemModalCard: {
         backgroundColor: '#fff', borderRadius: 20,
         width: '92%', maxHeight: '88%', overflow: 'hidden',
     },
     itemModalScroll: { padding: 24, gap: 12 },
-    modalTitle: { fontSize: 20, fontWeight: '800', color: '#111', marginBottom: 4 },
 
-    imagePicker: {
-        alignSelf: 'center', position: 'relative', marginBottom: 4,
-    },
-    imagePreview: {
-        width: 140, height: 140, borderRadius: 16,
-    },
+    imagePicker: { alignSelf: 'center', position: 'relative', marginBottom: 4 },
+    imagePreview: { width: 140, height: 140, borderRadius: 16 },
     imagePlaceholder: {
         width: 140, height: 140, borderRadius: 16,
-        backgroundColor: '#f0f4ff',
-        borderWidth: 2, borderColor: '#c7d7f8',
-        borderStyle: 'dashed',
-        alignItems: 'center', justifyContent: 'center', gap: 6,
+        backgroundColor: '#f0f4ff', borderWidth: 2, borderColor: '#c7d7f8',
+        borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6,
     },
-    imagePlaceholderIcon: { fontSize: 36 },
     imagePlaceholderText: { fontSize: 12, color: '#888' },
     imageOverlay: {
         position: 'absolute', bottom: 0, left: 0, right: 0,
-        backgroundColor: 'rgba(0,0,0,0.55)',
+        backgroundColor: 'rgba(0,0,0,0.5)',
         borderBottomLeftRadius: 16, borderBottomRightRadius: 16,
         paddingVertical: 6, alignItems: 'center',
     },
@@ -494,28 +631,8 @@ const styles = StyleSheet.create({
 
     fieldLabel: { fontSize: 13, fontWeight: '700', color: '#555' },
     input: {
-        borderWidth: 1.5, borderColor: '#e5e7eb',
-        borderRadius: 12, padding: 14,
-        fontSize: 15, color: '#111', backgroundColor: '#fafafa',
+        width: '100%',
+        borderWidth: 1.5, borderColor: '#e5e7eb', borderRadius: 11,
+        padding: 14, fontSize: 15, color: '#111', backgroundColor: '#fafafa',
     },
-    modalBtns: {
-        flexDirection: 'row', gap: 8,
-        justifyContent: 'flex-end', marginTop: 4,
-    },
-    modalCancelBtn: {
-        paddingHorizontal: 18, paddingVertical: 12,
-        borderRadius: 10, backgroundColor: '#f5f5f5',
-    },
-    modalCancelText: { color: '#555', fontWeight: '700', fontSize: 14 },
-    modalSaveBtn: {
-        paddingHorizontal: 18, paddingVertical: 12,
-        borderRadius: 10, backgroundColor: '#1a56db',
-    },
-    modalSaveText: { color: '#fff', fontWeight: '700', fontSize: 14 },
-    modalDeleteBtn: {
-        paddingHorizontal: 18, paddingVertical: 12,
-        borderRadius: 10, backgroundColor: '#fef2f2',
-        marginRight: 'auto',
-    },
-    modalDeleteText: { color: '#dc2626', fontWeight: '700', fontSize: 14 },
 });

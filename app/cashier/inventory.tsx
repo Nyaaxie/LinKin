@@ -13,10 +13,7 @@ import {
     View,
     useWindowDimensions
 } from 'react-native';
-import {
-    addInventoryItem, deleteInventoryItem,
-    getInventoryItems, updateInventoryItem,
-} from '../../db/database';
+import { addInventoryItem, deleteInventoryItem, getInventoryItems, updateInventoryItem } from '../../db/supabase';
 import { InventoryItem } from '../../types';
 
 const UNITS = ['pcs', 'kg', 'g', 'L', 'mL', 'bag', 'box', 'bottle', 'pack', 'dozen'];
@@ -52,7 +49,7 @@ export default function Inventory() {
 
     useEffect(() => { loadItems(); }, []);
 
-    const loadItems = () => setItems(getInventoryItems());
+    const loadItems = async () => setItems(await getInventoryItems());
 
     const openAdd = () => {
         setEditingItem(null); setName(''); setQuantity(''); setUnit('pcs'); setNotes('');
@@ -65,14 +62,14 @@ export default function Inventory() {
         setModalVisible(true);
     };
 
-    const handleSave = () => {
+    const handleSave = async () => {
         if (!name.trim()) return Alert.alert('Error', 'Name is required.');
         if (!quantity || isNaN(Number(quantity))) return Alert.alert('Error', 'Valid quantity is required.');
         const data = { name: name.trim(), quantity: parseFloat(quantity), unit, notes: notes.trim() };
         if (editingItem) {
-            updateInventoryItem({ ...editingItem, ...data });
+            await updateInventoryItem({ ...editingItem, ...data });
         } else {
-            addInventoryItem(data);
+            await addInventoryItem(data);
         }
         setModalVisible(false);
         loadItems();
@@ -81,7 +78,12 @@ export default function Inventory() {
     const handleDelete = (item: InventoryItem) => {
         Alert.alert('Delete Item', `Delete "${item.name}"?`, [
             { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => { deleteInventoryItem(item.id); loadItems(); } },
+            {
+                text: 'Delete', style: 'destructive', onPress: async () => {
+                    await deleteInventoryItem(item.id);
+                    loadItems();
+                }
+            },
         ]);
     };
 

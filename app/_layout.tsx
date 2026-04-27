@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, Stack } from 'expo-router';
 import { useEffect } from 'react';
-import { initDatabase } from '../db/database';
+import 'react-native-url-polyfill/auto';
+import { } from '../db/supabase';
 
 export default function RootLayout() {
+
   useEffect(() => {
-    initDatabase();
     checkOnboarding();
   }, []);
 

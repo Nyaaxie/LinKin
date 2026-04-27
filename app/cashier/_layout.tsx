@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-
+import 'react-native-url-polyfill/auto';
 
 export default function CashierLayout() {
     return (

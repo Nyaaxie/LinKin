@@ -1,11 +1,13 @@
 // app/cashier/orders.tsx
-
 import { useFocusEffect } from '@react-navigation/native';
 import { format } from 'date-fns';
+import { Audio } from 'expo-av';
+import * as Haptics from 'expo-haptics';
 import { useCallback, useRef, useState } from 'react';
 import {
     Alert,
     FlatList,
+    Image,
     KeyboardAvoidingView,
     Modal,
     Platform,
@@ -16,7 +18,7 @@ import {
     View,
     useWindowDimensions,
 } from 'react-native';
-import { deleteOrder, getOrders, updateOrderStatus } from '../../db/database';
+import { deleteOrder, getOrders, supabase, updateOrderStatus } from '../../db/supabase';
 import { Order } from '../../types';
 
 type FilterStatus = 'all' | 'pending' | 'preparing' | 'done';
@@ -35,29 +37,75 @@ export default function Orders() {
     const isTablet = width >= 768;
     const numColumns = isTablet || isLandscape ? 2 : 1;
 
+    // Orders and filter state
     const [orders, setOrders] = useState<Order[]>([]);
     const [filter, setFilter] = useState<FilterStatus>('all');
-
+    // Cash payment modal state
     const [paymentModalVisible, setPaymentModalVisible] = useState(false);
     const [pendingOrder, setPendingOrder] = useState<Order | null>(null);
     const [cashGiven, setCashGiven] = useState('');
     const inputRef = useRef<TextInput>(null);
-
+    // "Mark Done" confirm modal
     const [doneModalVisible, setDoneModalVisible] = useState(false);
     const [doneOrder, setDoneOrder] = useState<Order | null>(null);
 
+    // GCash "Decline Order" confirm modal
     const [declineModalVisible, setDeclineModalVisible] = useState(false);
     const [declineOrder, setDeclineOrder] = useState<Order | null>(null);
 
+    // GCash "Start Preparing" confirm modal
+    const [gcashPrepareModalVisible, setGcashPrepareModalVisible] = useState(false);
+    const [gcashPrepareOrder, setGcashPrepareOrder] = useState<Order | null>(null);
+
     useFocusEffect(
         useCallback(() => {
+            isFirstLoad.current = true;
             loadOrders();
-            const interval = setInterval(loadOrders, 3000);
-            return () => clearInterval(interval);
+
+            // Realtime subscription — fires instantly when any order changes
+            const channel = supabase
+                .channel('orders-changes')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'orders' },
+                    () => { loadOrders(); }
+                )
+                .subscribe();
+
+            return () => { supabase.removeChannel(channel); };
         }, [])
     );
 
-    const loadOrders = () => setOrders(getOrders());
+    const prevPendingCount = useRef(0);
+    const isFirstLoad = useRef(true);
+
+    const loadOrders = async () => {
+        const fresh = await getOrders();
+        setOrders(fresh);
+
+        const pendingCount = fresh.filter((o) => o.status === 'pending').length;
+
+        if (isFirstLoad.current) {
+            isFirstLoad.current = false;
+            prevPendingCount.current = pendingCount;
+            return;
+        }
+
+        if (pendingCount > prevPendingCount.current) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            try {
+                const { sound } = await Audio.Sound.createAsync(
+                    require('../../assets/sounds/new_order.mp3')
+                );
+                await sound.playAsync();
+                sound.setOnPlaybackStatusUpdate((status) => {
+                    if (status.isLoaded && status.didJustFinish) sound.unloadAsync();
+                });
+            } catch (_) { }
+        }
+
+        prevPendingCount.current = pendingCount;
+    };
 
     const filtered = filter === 'all'
         ? orders
@@ -71,25 +119,30 @@ export default function Orders() {
             setTimeout(() => inputRef.current?.focus(), 300);
             return;
         }
+        if (newStatus === 'preparing' && order.payment_method === 'gcash') {
+            setGcashPrepareOrder(order);
+            setGcashPrepareModalVisible(true);
+            return;
+        }
         if (newStatus === 'done') {
             setDoneOrder(order);
             setDoneModalVisible(true);
             return;
         }
-        Alert.alert(
-            'Update Status',
-            `Mark order #${order.queue_number} as "${newStatus}"?`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Confirm', onPress: () => { updateOrderStatus(order.id, newStatus); loadOrders(); } },
-            ]
-        );
     };
 
-    const handleConfirmDone = () => {
+    const handleConfirmGcashPrepare = async () => {
+        if (!gcashPrepareOrder) return;
+        await updateOrderStatus(gcashPrepareOrder.id, 'preparing');
+        await loadOrders();
+        setGcashPrepareModalVisible(false);
+        setGcashPrepareOrder(null);
+    };
+
+    const handleConfirmDone = async () => {
         if (!doneOrder) return;
-        updateOrderStatus(doneOrder.id, 'done');
-        loadOrders();
+        await updateOrderStatus(doneOrder.id, 'done');
+        await loadOrders();
         setDoneModalVisible(false);
         setDoneOrder(null);
     };
@@ -99,23 +152,23 @@ export default function Orders() {
         setDeclineModalVisible(true);
     };
 
-    const handleConfirmDecline = () => {
+    const handleConfirmDecline = async () => {
         if (!declineOrder) return;
-        deleteOrder(declineOrder.id);
-        loadOrders();
+        await deleteOrder(declineOrder.id);
+        await loadOrders();
         setDeclineModalVisible(false);
         setDeclineOrder(null);
     };
 
-    const handleConfirmPayment = () => {
+    const handleConfirmPayment = async () => {
         if (!pendingOrder) return;
         const given = parseFloat(cashGiven);
         if (isNaN(given) || given < pendingOrder.total) {
             Alert.alert('Insufficient Amount', `Cash given is less than the total of ₱${pendingOrder.total.toFixed(2)}.`);
             return;
         }
-        updateOrderStatus(pendingOrder.id, 'preparing');
-        loadOrders();
+        await updateOrderStatus(pendingOrder.id, 'preparing');
+        await loadOrders();
         setPaymentModalVisible(false);
         setPendingOrder(null);
         setCashGiven('');
@@ -167,7 +220,7 @@ export default function Orders() {
                         </View>
                         <View style={styles.metaTagRow}>
                             <View style={styles.tag}>
-                                <Text style={styles.tagText}>{order.order_type === 'dine_in' ? ' Dine In' : ' Take Out'}</Text>
+                                <Text style={styles.tagText}>{order.order_type === 'dine_in' ? 'Dine In' : ' Take Out'}</Text>
                             </View>
                             <View style={styles.tag}>
                                 <Text style={styles.tagText}>{order.payment_method === 'gcash' ? ' GCash' : ' Counter'}</Text>
@@ -262,6 +315,40 @@ export default function Orders() {
                 }
                 renderItem={renderOrder}
             />
+
+            {/* ── GCash Start Preparing Modal ── */}
+            <Modal visible={gcashPrepareModalVisible} transparent animationType="fade" onRequestClose={() => setGcashPrepareModalVisible(false)}>
+                <View style={styles.overlay}>
+                    <View style={styles.sheet}>
+                        <View style={[styles.iconCircle, { backgroundColor: '#eff6ff' }]}>
+                            <Text style={[styles.iconGlyph, { color: '#1a56db' }]}> <Image
+                                source={require('../../assets/icons/gcash.png')}
+                                style={{ width: 28, height: 28 }}
+                                resizeMode="contain"
+                            /></Text>
+                        </View>
+                        <Text style={styles.modalTitle}>GCash Payment Received?</Text>
+                        <Text style={styles.modalBody}>
+                            Confirm that order{' '}
+                            <Text style={{ fontWeight: '700', color: '#1a56db' }}>#{gcashPrepareOrder?.queue_number}</Text>
+                            {' '}has been paid via GCash before preparing.
+                        </Text>
+                        <View style={styles.gcashInfoRow}>
+                            <Text style={styles.gcashInfoLabel}>Amount</Text>
+                            <Text style={styles.gcashInfoValue}>₱{gcashPrepareOrder?.total.toFixed(2)}</Text>
+                        </View>
+                        <View style={styles.modalDivider} />
+                        <View style={styles.modalActions}>
+                            <TouchableOpacity style={styles.ghostBtn} onPress={() => { setGcashPrepareModalVisible(false); setGcashPrepareOrder(null); }}>
+                                <Text style={styles.ghostBtnText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={[styles.solidBtn, { backgroundColor: '#1a56db' }]} onPress={handleConfirmGcashPrepare}>
+                                <Text style={styles.solidBtnText}>Payment Confirmed</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
 
             {/* ── Decline Modal ── */}
             <Modal visible={declineModalVisible} transparent animationType="fade" onRequestClose={() => setDeclineModalVisible(false)}>
@@ -561,4 +648,14 @@ const styles = StyleSheet.create({
     changeLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 0.6, marginBottom: 3 },
     changeAmt: { fontSize: 26, fontWeight: '800' },
     changeHint: { fontSize: 13, color: '#d1d5db' },
+
+    // ── GCash prepare modal specifics ───────────────────────
+    gcashInfoRow: {
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+        backgroundColor: '#eff6ff', borderRadius: 11,
+        paddingHorizontal: 14, paddingVertical: 11,
+        marginTop: 14, width: '100%',
+    },
+    gcashInfoLabel: { fontSize: 12, color: '#6b7280', fontWeight: '500' },
+    gcashInfoValue: { fontSize: 18, fontWeight: '800', color: '#1a56db' },
 });
