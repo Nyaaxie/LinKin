@@ -13,8 +13,8 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { getSetting, setSetting } from '../../db/supabase';
-
+import { getSetting, setSetting, supabase } from '../../db/supabase';
+import { saveImagePermanently } from '../../utils/imageStorage';
 export default function Settings() {
     const [restaurantName, setRestaurantName] = useState('');
     const [gcashNumber, setGcashNumber] = useState('');
@@ -48,11 +48,17 @@ export default function Settings() {
             allowsEditing: true,
             aspect: [1, 1],
             quality: 0.8,
-            base64: true,
         });
         if (!result.canceled && result.assets[0]) {
-            const uri = result.assets[0].uri;
-            setGcashQr(uri);
+            try {
+                setSaving(true);
+                const publicUrl = await saveImagePermanently(result.assets[0].uri);
+                setGcashQr(publicUrl);
+                setSaving(false);
+            } catch {
+                setSaving(false);
+                Alert.alert('Error', 'Failed to upload QR code. Please try again.');
+            }
         }
     };
 
@@ -246,6 +252,20 @@ export default function Settings() {
         </ScrollView>
     );
 }
+
+const handleLogout = () => {
+    Alert.alert('Sign Out', 'Sign out of your restaurant account?', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+            text: 'Sign Out',
+            style: 'destructive',
+            onPress: async () => {
+                await supabase.auth.signOut();
+                router.replace('/auth/login');
+            },
+        },
+    ]);
+};
 
 const styles = StyleSheet.create({
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center' },

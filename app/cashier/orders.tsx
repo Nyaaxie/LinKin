@@ -59,16 +59,16 @@ export default function Orders() {
 
     useFocusEffect(
         useCallback(() => {
-            isFirstLoad.current = true;
-            loadOrders();
-
-            // Realtime subscription — fires instantly when any order changes
+            prevPendingCount.current = null;
+            loadOrders(false);
             const channel = supabase
                 .channel('orders-changes')
                 .on(
                     'postgres_changes',
                     { event: '*', schema: 'public', table: 'orders' },
-                    () => { loadOrders(); }
+                    () => {
+                        loadOrders(true);
+                    }
                 )
                 .subscribe();
 
@@ -76,22 +76,16 @@ export default function Orders() {
         }, [])
     );
 
-    const prevPendingCount = useRef(0);
-    const isFirstLoad = useRef(true);
+    const prevPendingCount = useRef<number | null>(null);
 
-    const loadOrders = async () => {
+
+    const loadOrders = async (isFromRealtime = false) => {
         const fresh = await getOrders();
         setOrders(fresh);
 
         const pendingCount = fresh.filter((o) => o.status === 'pending').length;
 
-        if (isFirstLoad.current) {
-            isFirstLoad.current = false;
-            prevPendingCount.current = pendingCount;
-            return;
-        }
-
-        if (pendingCount > prevPendingCount.current) {
+        if (isFromRealtime && prevPendingCount.current !== null && pendingCount > prevPendingCount.current) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             try {
                 const { sound } = await Audio.Sound.createAsync(

@@ -1,18 +1,9 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-    Animated,
-    FlatList,
-    Image,
-    Platform,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
-    useWindowDimensions
+    Animated, FlatList, Image, Modal, Platform, ScrollView,
+    StatusBar, StyleSheet, Text, TextInput, TouchableOpacity,
+    View, useWindowDimensions,
 } from 'react-native';
 import { fetchMenu, fetchSetting } from '../../db/api';
 import { useAppStore } from '../../store/appStore';
@@ -60,6 +51,9 @@ function ItemCard({ item, qty, cardWidth, onAdd, onRemove }: {
         Animated.timing(fadeIn, { toValue: 1, duration: 280, delay: 60, useNativeDriver: true }).start();
     }, []);
 
+    const hasSizes = item.sizes && item.sizes.length > 0;
+    const minPrice = hasSizes ? Math.min(...item.sizes!.map((s) => s.price)) : item.price;
+
     return (
         <Animated.View style={[S.itemCard, { width: cardWidth, opacity: fadeIn }]}>
             <View style={[S.itemPhotoWrap, { height: cardWidth * 0.72 }]}>
@@ -78,12 +72,17 @@ function ItemCard({ item, qty, cardWidth, onAdd, onRemove }: {
             </View>
             <View style={S.itemInfo}>
                 <Text style={S.itemName} numberOfLines={2}>{item.name}</Text>
-                <Text style={S.itemPrice}>₱{item.price.toFixed(2)}</Text>
+                <Text style={S.itemPrice}>
+                    {hasSizes ? `From ₱${minPrice.toFixed(2)}` : `₱${item.price.toFixed(2)}`}
+                </Text>
+                {hasSizes && (
+                    <Text style={S.itemSizeHint}>Multiple sizes</Text>
+                )}
             </View>
             <View style={S.itemAction}>
                 {qty === 0 ? (
                     <TouchableOpacity style={S.addBtn} onPress={onAdd} activeOpacity={0.85}>
-                        <Text style={S.addBtnText}>Add  +</Text>
+                        <Text style={S.addBtnText}>{hasSizes ? 'Choose Size' : 'Add  +'}</Text>
                     </TouchableOpacity>
                 ) : (
                     <View style={S.qtyControl}>
@@ -115,6 +114,7 @@ export default function CustomerMenu() {
     const [search, setSearch] = useState('');
     const [restaurantName, setRestaurantName] = useState('My Restaurant');
     const [searchFocused, setSearchFocused] = useState(false);
+    const [sizeModalItem, setSizeModalItem] = useState<MenuItem | null>(null);
 
     const { addToCart, removeFromCart, cart, getCartTotal, getCartCount, setOrderType } = useAppStore();
 
@@ -129,9 +129,7 @@ export default function CustomerMenu() {
     useEffect(() => {
         Animated.spring(cartSlide, {
             toValue: cartCount > 0 ? 0 : 100,
-            useNativeDriver: true,
-            damping: 16,
-            stiffness: 140,
+            useNativeDriver: true, damping: 16, stiffness: 140,
         }).start();
     }, [cartCount]);
 
@@ -168,15 +166,34 @@ export default function CustomerMenu() {
         setItems(allItems.filter((i) => i.is_available && i.name.toLowerCase().includes(text.toLowerCase())));
     };
 
-    const getItemQty = (id: string) => cart.find((c) => c.id === id)?.quantity ?? 0;
+    const getItemQty = (id: string) => {
+        return cart.filter((c) => c.id === id || c.id.startsWith(`${id}_`))
+            .reduce((sum, c) => sum + c.quantity, 0);
+    };
+
+    const handleAddItem = (item: MenuItem) => {
+        if (item.sizes && item.sizes.length > 0) {
+            setSizeModalItem(item);
+        } else {
+            addToCart(item);
+        }
+    };
+
+    const handleRemoveItem = (item: MenuItem) => {
+        if (item.sizes && item.sizes.length > 0) {
+            setSizeModalItem(item);
+        } else {
+            removeFromCart(item.id);
+        }
+    };
 
     const renderItem = ({ item }: { item: MenuItem }) => (
         <ItemCard
             item={item}
             qty={getItemQty(item.id)}
             cardWidth={cardWidth}
-            onAdd={() => addToCart(item)}
-            onRemove={() => removeFromCart(item.id)}
+            onAdd={() => handleAddItem(item)}
+            onRemove={() => handleRemoveItem(item)}
         />
     );
 
@@ -199,13 +216,9 @@ export default function CustomerMenu() {
                 <View style={[S.searchBar, searchFocused && S.searchBarFocused]}>
                     <Text style={S.searchIcon}>🔍</Text>
                     <TextInput
-                        style={S.searchInput}
-                        value={search}
-                        onChangeText={handleSearch}
-                        placeholder="Search dishes…"
-                        placeholderTextColor="rgba(255,255,255,0.5)"
-                        onFocus={() => setSearchFocused(true)}
-                        onBlur={() => setSearchFocused(false)}
+                        style={S.searchInput} value={search} onChangeText={handleSearch}
+                        placeholder="Search dishes…" placeholderTextColor="rgba(255,255,255,0.5)"
+                        onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
                         returnKeyType="search"
                     />
                     {search.length > 0 && (
@@ -266,6 +279,7 @@ export default function CustomerMenu() {
                 renderItem={renderItem}
             />
 
+            {/* ── Floating cart bar ── */}
             <Animated.View
                 style={[S.cartBar, { transform: [{ translateY: cartSlide }] }, isTablet && { left: 40, right: 40, bottom: 28 }]}
                 pointerEvents={cartCount > 0 ? 'auto' : 'none'}
@@ -279,36 +293,85 @@ export default function CustomerMenu() {
                     <Text style={S.cartArrow}>→</Text>
                 </TouchableOpacity>
             </Animated.View>
+
+            {/* ── Size Picker Modal ── */}
+            <Modal visible={!!sizeModalItem} transparent animationType="slide" onRequestClose={() => setSizeModalItem(null)}>
+                <View style={S.sizeModalOverlay}>
+                    <View style={S.sizeModalCard}>
+                        <View style={S.sizeModalHandle} />
+                        <Text style={S.sizeModalTitle}>{sizeModalItem?.name}</Text>
+                        <Text style={S.sizeModalSub}>Choose a size</Text>
+                        <View style={S.sizeList}>
+                            {sizeModalItem?.sizes?.map((size, index) => {
+                                const sizeId = `${sizeModalItem.id}_${size.label}`;
+                                const sizeQty = cart.find((c) => c.id === sizeId)?.quantity ?? 0;
+                                return (
+                                    <View key={index} style={S.sizeOptionRow}>
+                                        <View style={S.sizeOptionInfo}>
+                                            <Text style={S.sizeOptionLabel}>{size.label}</Text>
+                                            <Text style={S.sizeOptionPrice}>₱{size.price.toFixed(2)}</Text>
+                                        </View>
+                                        {sizeQty === 0 ? (
+                                            <TouchableOpacity
+                                                style={S.sizeAddBtn}
+                                                onPress={() => {
+                                                    addToCart({
+                                                        ...sizeModalItem!,
+                                                        id: sizeId,
+                                                        name: `${sizeModalItem!.name} (${size.label})`,
+                                                        price: size.price,
+                                                    });
+                                                }}
+                                            >
+                                                <Text style={S.sizeAddBtnText}>Add +</Text>
+                                            </TouchableOpacity>
+                                        ) : (
+                                            <View style={S.sizeQtyControl}>
+                                                <TouchableOpacity
+                                                    style={S.sizeQtyBtn}
+                                                    onPress={() => removeFromCart(sizeId)}
+                                                >
+                                                    <Text style={S.sizeQtyBtnText}>−</Text>
+                                                </TouchableOpacity>
+                                                <Text style={S.sizeQtyNum}>{sizeQty}</Text>
+                                                <TouchableOpacity
+                                                    style={[S.sizeQtyBtn, { backgroundColor: GREEN2 }]}
+                                                    onPress={() => addToCart({
+                                                        ...sizeModalItem!,
+                                                        id: sizeId,
+                                                        name: `${sizeModalItem!.name} (${size.label})`,
+                                                        price: size.price,
+                                                    })}
+                                                >
+                                                    <Text style={[S.sizeQtyBtnText, { color: WHITE }]}>+</Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        )}
+                                    </View>
+                                );
+                            })}
+                        </View>
+                        <TouchableOpacity style={S.sizeDoneBtn} onPress={() => setSizeModalItem(null)}>
+                            <Text style={S.sizeDoneBtnText}>Done</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
         </View>
     );
 }
 
 const S = StyleSheet.create({
     root: { flex: 1, backgroundColor: CREAM },
-    header: {
-        backgroundColor: GREEN,
-        paddingTop: Platform.OS === 'ios' ? 54 : 40,
-        paddingHorizontal: 18,
-        paddingBottom: 18,
-        gap: 14,
-    },
+    header: { backgroundColor: GREEN, paddingTop: Platform.OS === 'ios' ? 54 : 40, paddingHorizontal: 18, paddingBottom: 18, gap: 14 },
     headerTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
     headerLeft: { flex: 1, gap: 2 },
     headerGreeting: { fontSize: 12, color: 'rgba(255,255,255,0.6)', fontWeight: '500', letterSpacing: 0.3 },
     headerRestaurant: { fontSize: 24, fontWeight: '800', color: WHITE, letterSpacing: -0.4 },
-    orderTypePill: {
-        marginTop: 4, backgroundColor: 'rgba(255,255,255,0.14)',
-        borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7,
-        borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)',
-    },
+    orderTypePill: { marginTop: 4, backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
     orderTypePillAlt: { backgroundColor: 'rgba(251,191,36,0.18)', borderColor: 'rgba(251,191,36,0.35)' },
     orderTypePillText: { fontSize: 12, color: WHITE, fontWeight: '700' },
-    searchBar: {
-        flexDirection: 'row', alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.13)',
-        borderRadius: 12, paddingHorizontal: 12, gap: 8,
-        borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.18)',
-    },
+    searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.13)', borderRadius: 12, paddingHorizontal: 12, gap: 8, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.18)' },
     searchBarFocused: { backgroundColor: 'rgba(255,255,255,0.2)', borderColor: 'rgba(255,255,255,0.5)' },
     searchIcon: { fontSize: 14 },
     searchInput: { flex: 1, paddingVertical: 11, fontSize: 14, color: WHITE, fontWeight: '500' },
@@ -333,6 +396,7 @@ const S = StyleSheet.create({
     itemInfo: { paddingHorizontal: 10, paddingTop: 10, paddingBottom: 6, gap: 3 },
     itemName: { fontSize: 13, fontWeight: '700', color: TEXT1, lineHeight: 18 },
     itemPrice: { fontSize: 15, fontWeight: '800', color: GREEN, letterSpacing: -0.2 },
+    itemSizeHint: { fontSize: 11, color: TEXT3, fontWeight: '500' },
     itemAction: { paddingHorizontal: 10, paddingBottom: 10 },
     addBtn: { backgroundColor: GREEN, borderRadius: 10, paddingVertical: 9, alignItems: 'center' },
     addBtnText: { color: WHITE, fontWeight: '800', fontSize: 13, letterSpacing: 0.2 },
@@ -349,4 +413,24 @@ const S = StyleSheet.create({
     cartBarLabel: { flex: 1, color: WHITE, fontWeight: '700', fontSize: 15 },
     cartBarTotal: { color: WHITE, fontWeight: '800', fontSize: 15 },
     cartArrow: { color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: '700' },
+
+    // ── Size modal ──
+    sizeModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+    sizeModalCard: { backgroundColor: WHITE, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40 },
+    sizeModalHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', alignSelf: 'center', marginBottom: 16 },
+    sizeModalTitle: { fontSize: 20, fontWeight: '800', color: TEXT1, marginBottom: 4 },
+    sizeModalSub: { fontSize: 13, color: TEXT3, marginBottom: 20 },
+    sizeList: { gap: 10 },
+    sizeOptionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8f9fb', borderRadius: 14, padding: 16, borderWidth: 1.5, borderColor: BORDER },
+    sizeOptionInfo: { flex: 1 },
+    sizeOptionLabel: { fontSize: 16, fontWeight: '700', color: TEXT1 },
+    sizeOptionPrice: { fontSize: 14, fontWeight: '600', color: GREEN, marginTop: 2 },
+    sizeAddBtn: { backgroundColor: GREEN, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
+    sizeAddBtnText: { color: WHITE, fontWeight: '800', fontSize: 14 },
+    sizeQtyControl: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    sizeQtyBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: GREEN3, alignItems: 'center', justifyContent: 'center' },
+    sizeQtyBtnText: { fontSize: 18, fontWeight: '800', color: GREEN },
+    sizeQtyNum: { fontSize: 16, fontWeight: '800', color: TEXT1, minWidth: 24, textAlign: 'center' },
+    sizeDoneBtn: { marginTop: 20, backgroundColor: GREEN, borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
+    sizeDoneBtnText: { color: WHITE, fontWeight: '800', fontSize: 16 },
 });

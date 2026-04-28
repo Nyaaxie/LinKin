@@ -13,7 +13,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { setSetting } from '../db/supabase';
+import { setSetting, supabase } from '../db/supabase';
 
 const { width } = Dimensions.get('window');
 
@@ -119,9 +119,11 @@ export default function Onboarding() {
     };
 
     const handleFinish = async () => {
-        await AsyncStorage.setItem('onboarding_done', 'true');
+        const { data: { user } } = await supabase.auth.getUser();
+        await AsyncStorage.setItem(`onboarding_done_${user?.id}`, 'true');
         router.replace('/');
     };
+
 
     // ─── Welcome step ─────────────────────────────────
 

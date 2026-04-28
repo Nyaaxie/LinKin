@@ -7,6 +7,11 @@ export type Category = {
     sort_order: number;
 };
 
+export type ItemSize = {
+    label: string;
+    price: number;
+};
+
 export type MenuItem = {
     id: string;
     category_id: string;
@@ -14,6 +19,7 @@ export type MenuItem = {
     price: number;
     image_path?: string;
     is_available: boolean;
+    sizes?: ItemSize[] | null;
 };
 
 export type OrderStatus = 'pending' | 'preparing' | 'done';

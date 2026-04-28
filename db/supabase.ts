@@ -1,18 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import * as base64 from 'base64-js';
 import 'react-native-url-polyfill/auto';
 import uuid from 'react-native-uuid';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../constants/config';
 import { Category, MenuItem, Order } from '../types';
-
-if (typeof global.atob === 'undefined') {
-    global.atob = (str: string) => {
-        const decodeArray = base64.toByteArray(str);
-        return String.fromCharCode(...decodeArray);
-    };
-}
-
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: {
@@ -23,41 +14,54 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     },
 });
 
+// Helper — get current restaurant_id
+const getRestaurantId = async (): Promise<string> => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('Not authenticated');
+    return user.id;
+};
+
 // ─── Settings ─────────────────────────────────────────
 
 export const getSetting = async (key: string): Promise<string | null> => {
+    const restaurant_id = await getRestaurantId();
     const { data } = await supabase
         .from('settings')
         .select('value')
         .eq('key', key)
+        .eq('restaurant_id', restaurant_id)
         .single();
     return data?.value ?? null;
 };
 
 export const setSetting = async (key: string, value: string): Promise<void> => {
-    await supabase
-        .from('settings')
-        .upsert({ key, value });
+    const restaurant_id = await getRestaurantId();
+    await supabase.from('settings').upsert({ key, value, restaurant_id });
 };
 
 // ─── Categories ───────────────────────────────────────
 
 export const getCategories = async (): Promise<Category[]> => {
+    const restaurant_id = await getRestaurantId();
     const { data } = await supabase
         .from('categories')
         .select('*')
+        .eq('restaurant_id', restaurant_id)
         .order('sort_order', { ascending: true });
     return data ?? [];
 };
 
 export const addCategory = async (name: string): Promise<void> => {
+    const restaurant_id = await getRestaurantId();
     const { count } = await supabase
         .from('categories')
-        .select('*', { count: 'exact', head: true });
+        .select('*', { count: 'exact', head: true })
+        .eq('restaurant_id', restaurant_id);
     await supabase.from('categories').insert({
         id: uuid.v4() as string,
         name,
         sort_order: count ?? 0,
+        restaurant_id,
     });
 };
 
@@ -73,21 +77,40 @@ export const deleteCategory = async (id: string): Promise<void> => {
 // ─── Menu Items ────────────────────────────────────────
 
 export const getMenuItems = async (category_id?: string): Promise<MenuItem[]> => {
-    let query = supabase.from('menu_items').select('*').order('name', { ascending: true });
+    const restaurant_id = await getRestaurantId();
+    let query = supabase
+        .from('menu_items')
+        .select('*')
+        .eq('restaurant_id', restaurant_id)
+        .order('name', { ascending: true });
     if (category_id) query = query.eq('category_id', category_id);
     const { data } = await query;
-    return data ?? [];
+    return (data ?? []).map((item) => ({ ...item, sizes: item.sizes ?? null }));
 };
 
 export const addMenuItem = async (item: Omit<MenuItem, 'id'>): Promise<void> => {
+    const restaurant_id = await getRestaurantId();
     await supabase.from('menu_items').insert({
         id: uuid.v4() as string,
-        ...item,
+        category_id: item.category_id,
+        name: item.name,
+        price: item.price,
+        image_path: item.image_path ?? null,
+        is_available: item.is_available,
+        sizes: item.sizes ?? null,
+        restaurant_id,
     });
 };
 
 export const updateMenuItem = async (item: MenuItem): Promise<void> => {
-    await supabase.from('menu_items').update(item).eq('id', item.id);
+    await supabase.from('menu_items').update({
+        category_id: item.category_id,
+        name: item.name,
+        price: item.price,
+        image_path: item.image_path ?? null,
+        is_available: item.is_available,
+        sizes: item.sizes ?? null,
+    }).eq('id', item.id);
 };
 
 export const deleteMenuItem = async (id: string): Promise<void> => {
@@ -101,10 +124,12 @@ export const toggleMenuItemAvailability = async (id: string, current: boolean): 
 // ─── Orders ───────────────────────────────────────────
 
 export const getOrders = async (date?: string): Promise<Order[]> => {
+    const restaurant_id = await getRestaurantId();
     const target = date ?? new Date().toISOString().split('T')[0];
     const { data: orders } = await supabase
         .from('orders')
         .select('*')
+        .eq('restaurant_id', restaurant_id)
         .gte('created_at', `${target}T00:00:00`)
         .lte('created_at', `${target}T23:59:59`)
         .order('created_at', { ascending: false });
@@ -124,6 +149,7 @@ export const getOrders = async (date?: string): Promise<Order[]> => {
 };
 
 export const saveOrder = async (order: Order): Promise<void> => {
+    const restaurant_id = await getRestaurantId();
     await supabase.from('orders').upsert({
         id: order.id,
         queue_number: order.queue_number,
@@ -132,6 +158,7 @@ export const saveOrder = async (order: Order): Promise<void> => {
         order_type: order.order_type,
         total: order.total,
         created_at: order.created_at,
+        restaurant_id,
     });
     for (const item of order.items) {
         await supabase.from('order_items').upsert({
@@ -141,6 +168,7 @@ export const saveOrder = async (order: Order): Promise<void> => {
             name: item.name,
             price: item.price,
             quantity: item.quantity,
+            restaurant_id,
         });
     }
 };
@@ -155,10 +183,12 @@ export const deleteOrder = async (id: string): Promise<void> => {
 };
 
 export const getNextQueueNumber = async (): Promise<number> => {
+    const restaurant_id = await getRestaurantId();
     const today = new Date().toISOString().split('T')[0];
     const { data } = await supabase
         .from('orders')
         .select('queue_number')
+        .eq('restaurant_id', restaurant_id)
         .gte('created_at', `${today}T00:00:00`)
         .order('queue_number', { ascending: false })
         .limit(1);
@@ -168,10 +198,12 @@ export const getNextQueueNumber = async (): Promise<number> => {
 // ─── Analytics ────────────────────────────────────────
 
 export const getDailySummary = async (date?: string) => {
+    const restaurant_id = await getRestaurantId();
     const target = date ?? new Date().toISOString().split('T')[0];
     const { data } = await supabase
         .from('orders')
         .select('total')
+        .eq('restaurant_id', restaurant_id)
         .eq('status', 'done')
         .gte('created_at', `${target}T00:00:00`)
         .lte('created_at', `${target}T23:59:59`);
@@ -186,10 +218,12 @@ export const getDailySummary = async (date?: string) => {
 };
 
 export const getTopItems = async (date?: string) => {
+    const restaurant_id = await getRestaurantId();
     const target = date ?? new Date().toISOString().split('T')[0];
     const { data: orders } = await supabase
         .from('orders')
         .select('id')
+        .eq('restaurant_id', restaurant_id)
         .eq('status', 'done')
         .gte('created_at', `${target}T00:00:00`)
         .lte('created_at', `${target}T23:59:59`);
@@ -211,9 +245,11 @@ export const getTopItems = async (date?: string) => {
 };
 
 export const getWeeklySales = async () => {
+    const restaurant_id = await getRestaurantId();
     const { data } = await supabase
         .from('orders')
         .select('created_at, total')
+        .eq('restaurant_id', restaurant_id)
         .eq('status', 'done')
         .gte('created_at', new Date(Date.now() - 6 * 86400000).toISOString());
 
@@ -222,14 +258,18 @@ export const getWeeklySales = async () => {
         const date = o.created_at.split('T')[0];
         grouped[date] = (grouped[date] ?? 0) + o.total;
     }
-    return Object.entries(grouped).map(([date, total]) => ({ date, total })).sort((a, b) => a.date.localeCompare(b.date));
+    return Object.entries(grouped)
+        .map(([date, total]) => ({ date, total }))
+        .sort((a, b) => a.date.localeCompare(b.date));
 };
 
 export const getPaymentBreakdown = async (date?: string) => {
+    const restaurant_id = await getRestaurantId();
     const target = date ?? new Date().toISOString().split('T')[0];
     const { data } = await supabase
         .from('orders')
         .select('payment_method, total')
+        .eq('restaurant_id', restaurant_id)
         .eq('status', 'done')
         .gte('created_at', `${target}T00:00:00`)
         .lte('created_at', `${target}T23:59:59`);
@@ -246,20 +286,30 @@ export const getPaymentBreakdown = async (date?: string) => {
 // ─── Inventory ────────────────────────────────────────
 
 export const getInventoryItems = async () => {
-    const { data } = await supabase.from('inventory').select('*').order('name');
+    const restaurant_id = await getRestaurantId();
+    const { data } = await supabase
+        .from('inventory')
+        .select('*')
+        .eq('restaurant_id', restaurant_id)
+        .order('name');
     return data ?? [];
 };
 
 export const addInventoryItem = async (item: any) => {
+    const restaurant_id = await getRestaurantId();
     await supabase.from('inventory').insert({
         id: uuid.v4() as string,
         ...item,
         last_updated: new Date().toISOString(),
+        restaurant_id,
     });
 };
 
 export const updateInventoryItem = async (item: any) => {
-    await supabase.from('inventory').update({ ...item, last_updated: new Date().toISOString() }).eq('id', item.id);
+    await supabase.from('inventory').update({
+        ...item,
+        last_updated: new Date().toISOString(),
+    }).eq('id', item.id);
 };
 
 export const deleteInventoryItem = async (id: string) => {
